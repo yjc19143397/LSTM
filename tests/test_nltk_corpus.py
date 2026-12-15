@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """NLTK 英文词表的加载与接入测试。"""
+import _path_setup  # noqa: F401
+
 from llm_lab.data import get_nltk_words
 
 
@@ -21,3 +23,9 @@ def test_load_corpus_selects_nltk_words():
     from llm_lab.cli.main import _load_corpus
 
     assert _load_corpus(None, "nltk-words") == get_nltk_words()
+
+
+if __name__ == "__main__":
+    import pytest
+
+    raise SystemExit(pytest.main([__file__, "-v"]))

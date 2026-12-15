@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """权重保存/加载与设备解析测试。"""
+import _path_setup  # noqa: F401
+
 import pytest
 import torch
 
@@ -48,3 +50,9 @@ def test_resolve_device_npu_requires_torch_npu():
 
 def test_resolve_device_auto():
     assert resolve_device("auto") in (set(DEVICE_CHOICES) - {"auto"})
+
+
+if __name__ == "__main__":
+    import pytest
+
+    raise SystemExit(pytest.main([__file__, "-v"]))

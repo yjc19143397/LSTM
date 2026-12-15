@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """手写 LSTM 与 nn.LSTM 的数值对齐测试。"""
+import _path_setup  # noqa: F401
+
 import torch
 
 from llm_lab.models import alignment_max_diff, build_aligned_nn_lstm, MyLSTM
@@ -25,3 +27,9 @@ def test_aligned_nn_lstm_receives_parameters():
     ref = build_aligned_nn_lstm(mine)
     assert torch.equal(ref.weight_ih_l0, mine.cells[0].W_ih.weight)
     assert torch.equal(ref.bias_hh_l0, mine.cells[0].W_hh.bias)
+
+
+if __name__ == "__main__":
+    import pytest
+
+    raise SystemExit(pytest.main([__file__, "-v"]))

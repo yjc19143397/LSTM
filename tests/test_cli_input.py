@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """命令行输入相关测试：--prompt、--interactive 与交互循环。"""
+import _path_setup  # noqa: F401
+
 from llm_lab.cli.main import _interactive_char, _interactive_gpt, build_parser
 from llm_lab.data import CharCorpus
 from llm_lab.models import CharLSTM, GPT
@@ -48,3 +50,9 @@ def test_interactive_gpt_exits_on_quit(monkeypatch):
     args = build_parser().parse_args(["transformer"])
     monkeypatch.setattr("builtins.input", lambda _prompt="": "quit")
     _interactive_gpt(model, tok, args, "cpu")
+
+
+if __name__ == "__main__":
+    import pytest
+
+    raise SystemExit(pytest.main([__file__, "-v"]))

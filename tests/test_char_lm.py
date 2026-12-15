@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """字符级语言模型的语料编码与前向形状测试。"""
+import _path_setup  # noqa: F401
 import torch
 
 from llm_lab.data import POETRY_CORPUS, CharCorpus, get_batch
@@ -32,3 +33,9 @@ def test_get_batch_shifted_targets():
     x, y = get_batch(data, block_size=10, batch_size=3, device="cpu")
     assert x.shape == y.shape == (3, 10)
     assert torch.equal(x[:, 1:], y[:, :-1])
+
+
+if __name__ == "__main__":
+    import pytest
+
+    raise SystemExit(pytest.main([__file__, "-v"]))

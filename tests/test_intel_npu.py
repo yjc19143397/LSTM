@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """Intel NPU（OpenVINO）推理与 forward 接口测试。"""
+import _path_setup  # noqa: F401
+
 import pytest
 import torch
 
@@ -45,3 +47,9 @@ def test_char_generate_accepts_forward():
                          block_size=8)
     assert out.startswith("a")
     assert len(out) == 4
+
+
+if __name__ == "__main__":
+    import pytest
+
+    raise SystemExit(pytest.main([__file__, "-v"]))

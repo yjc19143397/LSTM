@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """Transformer 前向形状与生成测试。"""
+import _path_setup  # noqa: F401
+
 import torch
 
 from llm_lab.models import GPT
@@ -27,3 +29,9 @@ def test_gpt_rejects_too_long_sequence():
     except AssertionError:
         return
     raise AssertionError("超过 block_size 的输入应当报错")
+
+
+if __name__ == "__main__":
+    import pytest
+
+    raise SystemExit(pytest.main([__file__, "-v"]))

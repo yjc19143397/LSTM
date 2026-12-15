@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """BPE 分词器的训练、编解码与持久化测试。"""
+import _path_setup  # noqa: F401
+
 from llm_lab.tokenizer import BPETokenizer
 
 
@@ -22,3 +24,9 @@ def test_bpe_save_load(tmp_path):
     assert loaded.vocab_size == tok.vocab_size
     assert loaded.encode(text) == tok.encode(text)
     assert loaded.decode(loaded.encode(text)) == text
+
+
+if __name__ == "__main__":
+    import pytest
+
+    raise SystemExit(pytest.main([__file__, "-v"]))

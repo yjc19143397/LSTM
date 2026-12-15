@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """多厂商加速设备解析测试：用 monkeypatch 模拟各后端包可用性（本机无真实硬件）。"""
+import _path_setup  # noqa: F401
+
 import types
 
 import pytest
@@ -129,3 +131,9 @@ def test_list_accelerators_includes_simulated(monkeypatch):
                         raising=False)
     names = dict(list_accelerators())
     assert "mlu" in names
+
+
+if __name__ == "__main__":
+    import pytest
+
+    raise SystemExit(pytest.main([__file__, "-v"]))
