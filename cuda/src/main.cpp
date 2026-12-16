@@ -360,10 +360,11 @@ void check_grad_numeric(const char* tag, const std::function<float()>& loss_fn,
         float num = (lp - lm) / (2.0f * eps);
         float ana = read_buffer(c.p->grad, c.idx);
         float diff = std::fabs(num - ana);
-        float ref = std::max(1.0f, std::fabs(num));
+        // 容差 = 绝对底数（有限差分的数值噪声）+ 相对项，避免小梯度被宽松放过。
+        float tol = 1e-3f + 2e-2f * std::max(std::fabs(num), std::fabs(ana));
         char name[128];
         std::snprintf(name, sizeof(name), "%s %s[%zu]", tag, c.name, c.idx);
-        if (diff <= 2e-2f * ref) {
+        if (diff <= tol) {
             printf("  [PASS] %-30s num=%.5f  ana=%.5f\n", name, num, ana);
         } else {
             printf("  [FAIL] %-30s num=%.5f  ana=%.5f\n", name, num, ana);
@@ -400,6 +401,15 @@ void check_lstm_grad() {
         {&l1.W_hh, 17, "l1.W_hh"},        {&l1.b_hh, 6, "l1.b_hh"},
     };
     check_grad_numeric("lstm", loss_fn, cases, 1e-3f);
+
+    // 再验证 dropout 路径：固定 step_ 后掩码可复现，中心差分才可比。
+    model->set_step(7);
+    auto loss_drop = [&]() { return model->forward(dx.data(), dy.data(), T, B, 0.4f, false); };
+    model->zero_grad();
+    model->forward(dx.data(), dy.data(), T, B, 0.4f, true);
+    model->backward();
+    cuda_sync_check();
+    check_grad_numeric("lstm+drop", loss_drop, cases, 1e-3f);
 }
 
 void check_gpt_grad() {
@@ -440,6 +450,33 @@ void check_gpt_grad() {
         {&b.proj_b, 1, "blk.proj_b"},       {&b.ln2_b, 1, "blk.ln2_b"},
     };
     check_grad_numeric("gpt", loss_fn, cases, 1e-3f);
+
+    // 2 层堆叠 + dropout：验证跨层残差累加与注意力/MLP 掩码的反向。
+    GPTConfig cfg2 = cfg;
+    cfg2.n_layer = 2;
+    GPT model2(cfg2, 555);
+    auto loss2 = [&]() { return model2.forward(dx.data(), dy.data(), B, T, 0.0f, false); };
+    model2.zero_grad();
+    model2.forward(dx.data(), dy.data(), B, T, 0.0f, true);
+    model2.backward();
+    cuda_sync_check();
+    GPTBlock& b0 = model2.block(0);
+    GPTBlock& b1 = model2.block(1);
+    std::vector<GradCase> cases2 = {
+        {&b0.qkv_w, 3, "L0.qkv_w"},   {&b0.fc2_w, 5, "L0.fc2_w"},
+        {&b1.qkv_w, 7, "L1.qkv_w"},   {&b1.proj_w, 9, "L1.proj_w"},
+        {&b1.fc_w, 11, "L1.fc_w"},    {&b1.fc2_b, 1, "L1.fc2_b"},
+        {&b1.ln1_g, 2, "L1.ln1_g"},   {&model2.pos_emb(), 5, "pos_emb"},
+    };
+    check_grad_numeric("gpt2", loss2, cases2, 1e-3f);
+
+    model2.set_step(5);
+    auto loss2d = [&]() { return model2.forward(dx.data(), dy.data(), B, T, 0.3f, false); };
+    model2.zero_grad();
+    model2.forward(dx.data(), dy.data(), B, T, 0.3f, true);
+    model2.backward();
+    cuda_sync_check();
+    check_grad_numeric("gpt2+drop", loss2d, cases2, 1e-3f);
 }
 
 // ======================= 通用工具 =======================
@@ -720,6 +757,12 @@ int cmd_char_lstm(const Args& args) {
         text = poetry_corpus();
     }
     CharCorpus corpus = CharCorpus::build(text);
+    // 语料必须能切出至少一个长度为 CHAR_BLOCK 的窗口，否则窗口起点会被算成负数。
+    if ((int)corpus.data.size() <= CHAR_BLOCK + 2) {
+        fprintf(stderr, "语料只有 %zu 个字符，不足以切出 block=%d 的训练窗口\n",
+                corpus.data.size(), CHAR_BLOCK);
+        return 1;
+    }
 
     std::unique_ptr<CharLSTM> model;
     if (args.has("load")) {
@@ -912,6 +955,11 @@ std::unique_ptr<GPT> load_gpt_checkpoint(const fs::path& path, GPTConfig* cfg,
     cfg->n_layer = r.read_i32();
     cfg->n_head = r.read_i32();
     cfg->n_embd = r.read_i32();
+    if (cfg->vocab_size <= 0 || cfg->block_size <= 0 || cfg->n_layer <= 0 ||
+        cfg->n_head <= 0 || cfg->n_embd <= 0 || cfg->n_embd % cfg->n_head != 0) {
+        fprintf(stderr, "权重文件中的模型配置非法\n");
+        return nullptr;
+    }
     int nmerge = r.read_i32();
     if (nmerge < 0 || nmerge > 1000000) {
         fprintf(stderr, "权重文件的 merges 数量异常\n");
@@ -1017,12 +1065,12 @@ int cmd_transformer(const Args& args) {
         cfg.n_layer = args.get_int("n-layer", 12);
         cfg.n_head = args.get_int("n-head", 12);
         cfg.n_embd = args.get_int("n-embd", 576);
+        if (cfg.n_embd % cfg.n_head != 0) {
+            fprintf(stderr, "n_embd(%d) 必须能被 n_head(%d) 整除\n", cfg.n_embd,
+                    cfg.n_head);
+            return 1;
+        }
         model = std::make_unique<GPT>(cfg, 2024);
-    }
-
-    if (cfg.n_embd % cfg.n_head != 0) {
-        fprintf(stderr, "n_embd(%d) 必须能被 n_head(%d) 整除\n", cfg.n_embd, cfg.n_head);
-        return 1;
     }
 
     const int block = cfg.block_size;
@@ -1087,42 +1135,170 @@ int cmd_transformer(const Args& args) {
     return 0;
 }
 
+// 不认识 / 本版不支持的选项给出提示，避免拼写错误被静默忽略。
+void warn_unknown(const Args& a, const std::vector<std::string>& known, const char* cmd) {
+    for (const auto& kv : a.kv) {
+        bool ok = false;
+        for (const auto& k : known) {
+            if (k == kv.first) {
+                ok = true;
+                break;
+            }
+        }
+        if (!ok)
+            fprintf(stderr, "警告：%s 不支持选项 --%s，已忽略（用 --help 查看可用选项）\n",
+                    cmd, kv.first.c_str());
+    }
+}
+
+const std::vector<std::string>& char_lstm_keys() {
+    static const std::vector<std::string> k = {
+        "steps",    "corpus",      "data",     "prompt",   "max-new-tokens",
+        "temperature", "top-k",    "checkpoint", "load",   "interactive",
+        "device",   "scratch",     "intel-npu", "help",    "h"};
+    return k;
+}
+
+const std::vector<std::string>& transformer_keys() {
+    static const std::vector<std::string> k = {
+        "steps",   "corpus",   "data",     "batch-size", "block-size",
+        "n-layer", "n-head",   "n-embd",   "vocab-size", "bpe-chars",
+        "retrain-bpe", "bpe-extra", "prompt", "max-new-tokens",
+        "temperature", "top-k", "checkpoint", "load",   "interactive",
+        "device",  "intel-npu", "help",    "h"};
+    return k;
+}
+
 }  // namespace
 
 void print_usage() {
     printf(
-        "用法: llm_cuda <子命令> [选项]\n"
+        "llm-lab CUDA C++ 版\n"
         "\n"
-        "  verify                        算子与模型梯度自检\n"
-        "  char-lstm                     字符级 LSTM 语言模型\n"
-        "     --steps N                 训练步数（默认 2000，0 表示只生成）\n"
-        "     --corpus poetry|nltk-words 内置语料\n"
-        "     --data PATH               自定义 UTF-8 语料\n"
-        "     --prompt TEXT             生成 prompt（可重复）\n"
-        "     --max-new-tokens N        生成字符数（默认 100）\n"
-        "     --temperature F / --top-k N\n"
-        "     --checkpoint PATH         保存路径\n"
-        "     --load PATH               加载权重\n"
-        "     --interactive             交互式续写\n"
-        "  transformer                   BPE + GPT 语言模型\n"
-        "     --steps / --batch-size / --block-size\n"
-        "     --n-layer / --n-head / --n-embd\n"
-        "     --vocab-size / --bpe-chars / --retrain-bpe / --bpe-extra\n"
-        "     --corpus shakespeare|nltk-words / --data PATH\n"
-        "     --prompt / --max-new-tokens / --temperature / --top-k\n"
-        "     --checkpoint PATH / --load PATH / --interactive\n");
+        "用法: llm_cuda <子命令> [选项]\n"
+        "      llm_cuda <子命令> --help\n"
+        "      llm_cuda --help\n"
+        "\n"
+        "子命令:\n"
+        "  verify        算子自检 + 两个模型的反向传播数值梯度检查\n"
+        "  char-lstm     字符级 LSTM 语言模型（训练 + 生成）\n"
+        "  transformer   BPE + GPT 语言模型（训练 + 生成）\n"
+        "\n"
+        "示例:\n"
+        "  llm_cuda verify\n"
+        "  llm_cuda char-lstm --steps 300\n"
+        "  llm_cuda transformer --steps 200 --n-layer 4 --n-head 4 --n-embd 192\n"
+        "\n"
+        "用 llm_cuda <子命令> --help 查看该子命令的全部选项。\n");
 }
+
+void print_verify_help() {
+    printf(
+        "用法: llm_cuda verify\n"
+        "\n"
+        "依次运行两组自检，全部通过时退出码为 0：\n"
+        "  1. 算子自检：matmul（含转置）、softmax、GELU、LayerNorm（前向 + 数值梯度）、\n"
+        "     交叉熵 loss/dlogits、UTF-8 切分、字符词表、top-k 采样；\n"
+        "  2. 梯度自检：LSTM 与 GPT 各参数的中心差分对比，覆盖多层堆叠与 dropout 路径。\n");
+}
+
+void print_char_lstm_help() {
+    printf(
+        "用法: llm_cuda char-lstm [选项]\n"
+        "\n"
+        "字符级 LSTM 语言模型：Embedding(64) -> Dropout(0.1) -> 2 层手写 LSTM(192)\n"
+        "-> Linear。默认语料为内置古诗词，默认训练 2000 步后保存权重并生成示例。\n"
+        "\n"
+        "选项:\n"
+        "  --steps N            训练步数（默认 2000；0 表示跳过训练只做生成）\n"
+        "  --corpus NAME        内置语料：poetry（默认）、nltk-words\n"
+        "  --data PATH          自定义 UTF-8 语料文件（优先于 --corpus）\n"
+        "  --prompt TEXT        生成用的 prompt，可重复传入；不给则用内置示例\n"
+        "  --max-new-tokens N   每次生成的字符数（默认 100）\n"
+        "  --temperature F      采样温度，越大越发散（默认 0.9）\n"
+        "  --top-k N            top-k 采样，0 表示不截断（默认 40）\n"
+        "  --checkpoint PATH    训练后权重保存路径（默认 checkpoints/char_lstm.cclm）\n"
+        "  --load PATH          加载已有权重，配合 --steps 0 可只做生成\n"
+        "  --interactive        生成后进入交互式续写（空行或 exit/quit 退出）\n"
+        "  -h, --help           显示本帮助\n"
+        "\n"
+        "兼容参数（本版固定使用 CUDA，传入会被忽略）：--device、--scratch、--intel-npu\n"
+        "\n"
+        "示例:\n"
+        "  llm_cuda char-lstm --steps 300\n"
+        "  llm_cuda char-lstm --steps 0 --load checkpoints/char_lstm.cclm "
+        "--prompt \"床前明月光\"\n");
+}
+
+void print_transformer_help() {
+    printf(
+        "用法: llm_cuda transformer [选项]\n"
+        "\n"
+        "BPE + GPT 语言模型：词/位置嵌入 -> N×Pre-LN Block（因果自注意力 + GELU MLP）\n"
+        "-> LN_f -> 与词嵌入共享权重的输出头。默认语料为 TinyShakespeare。\n"
+        "\n"
+        "选项:\n"
+        "  --steps N            训练步数（默认 2000；0 表示跳过训练只做生成）\n"
+        "  --corpus NAME        内置语料：shakespeare（默认）、nltk-words\n"
+        "  --data PATH          自定义 UTF-8 语料文件（优先于 --corpus）\n"
+        "  --batch-size N       批大小（默认 24）\n"
+        "  --block-size N       上下文长度（默认 256）\n"
+        "  --n-layer N          Transformer 层数（默认 12）\n"
+        "  --n-head N           注意力头数（默认 12）\n"
+        "  --n-embd N           隐层维度，必须能被 --n-head 整除（默认 576）\n"
+        "  --vocab-size N       BPE 词表大小（默认 16384 = 256 基础字节 + 合并数）\n"
+        "  --bpe-chars N        训练 BPE 时只用前 N 个字符，0 表示全部（默认 0）\n"
+        "  --retrain-bpe        忽略缓存的分词器，重新训练 BPE\n"
+        "  --bpe-extra NAME     重建 BPE 时额外加入的语料：none（默认）、nltk-words\n"
+        "  --prompt TEXT        生成用的 prompt，可重复传入\n"
+        "  --max-new-tokens N   每次生成的 token 数（默认 120）\n"
+        "  --temperature F      采样温度（默认 0.9）\n"
+        "  --top-k N            top-k 采样，0 表示不截断（默认 40）\n"
+        "  --checkpoint PATH    权重保存路径（默认 checkpoints/transformer.cclm）\n"
+        "  --load PATH          加载已有权重，配合 --steps 0 可只做生成\n"
+        "  --interactive        生成后进入交互式续写\n"
+        "  -h, --help           显示本帮助\n"
+        "\n"
+        "兼容参数（本版固定使用 CUDA，传入会被忽略）：--device、--intel-npu\n"
+        "\n"
+        "示例:\n"
+        "  llm_cuda transformer --steps 200 --n-layer 4 --n-head 4 --n-embd 192 "
+        "--block-size 128 --batch-size 16\n"
+        "  llm_cuda transformer --steps 0 --load checkpoints/transformer.cclm "
+        "--prompt \"ROMEO:\"\n");
+}
+
+namespace {
+
+// 全局或子命令级别是否请求了帮助。
+bool wants_help(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        std::string s = argv[i];
+        if (s == "-h" || s == "--help" || s == "/?") return true;
+    }
+    return false;
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        print_device_info();
         print_usage();
         return 0;
     }
     const std::string cmd = argv[1];
-    print_device_info();
+    if (cmd == "-h" || cmd == "--help" || cmd == "help" || cmd == "/?") {
+        print_usage();
+        return 0;
+    }
+    const bool help = wants_help(argc, argv);
 
     if (cmd == "verify") {
+        if (help) {
+            print_verify_help();
+            return 0;
+        }
+        print_device_info();
         selftest_ops();
         printf("== 模型梯度自检 ==\n");
         check_lstm_grad();
@@ -1130,9 +1306,28 @@ int main(int argc, char** argv) {
         printf("== 自检完成：%s ==\n", g_fail == 0 ? "全部通过" : "存在失败项");
         return g_fail == 0 ? 0 : 1;
     }
-    if (cmd == "char-lstm") return cmd_char_lstm(parse_args(argc, argv, 2));
-    if (cmd == "transformer") return cmd_transformer(parse_args(argc, argv, 2));
+    if (cmd == "char-lstm") {
+        if (help) {
+            print_char_lstm_help();
+            return 0;
+        }
+        print_device_info();
+        Args args = parse_args(argc, argv, 2);
+        warn_unknown(args, char_lstm_keys(), "char-lstm");
+        return cmd_char_lstm(args);
+    }
+    if (cmd == "transformer") {
+        if (help) {
+            print_transformer_help();
+            return 0;
+        }
+        print_device_info();
+        Args args = parse_args(argc, argv, 2);
+        warn_unknown(args, transformer_keys(), "transformer");
+        return cmd_transformer(args);
+    }
 
+    fprintf(stderr, "未知子命令：%s\n\n", cmd.c_str());
     print_usage();
     return 1;
 }

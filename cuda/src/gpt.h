@@ -47,7 +47,6 @@ public:
 
     void zero_grad();
     std::vector<Param*> params();
-    size_t num_params() const;
 
     const GPTConfig& config() const { return cfg_; }
     Param& tok_emb() { return tok_emb_; }

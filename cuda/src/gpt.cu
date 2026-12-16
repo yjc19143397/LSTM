@@ -310,12 +310,6 @@ std::vector<Param*> GPT::params() {
     return out;
 }
 
-size_t GPT::num_params() const {
-    size_t n = 0;
-    for (const Param* p : const_cast<GPT*>(this)->params()) n += p->size();
-    return n;
-}
-
 void GPT::zero_grad() {
     for (Param* p : params()) p->zero_grad();
 }

@@ -43,8 +43,7 @@ float Trainer::clip_gradients(float max_norm) {
     float norm = grad_global_norm(grads_.data(), sizes_.data(), (int)params_.size());
     if (norm > max_norm && norm > 0.0f) {
         float s = max_norm / (norm + 1e-6f);
-        grad_scale(const_cast<float**>(grads_.data()), sizes_.data(),
-                   (int)params_.size(), s);
+        grad_scale(grads_.data(), sizes_.data(), (int)params_.size(), s);
     }
     return norm;
 }

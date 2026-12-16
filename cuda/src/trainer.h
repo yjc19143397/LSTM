@@ -30,7 +30,7 @@ private:
     std::vector<Param*> params_;
     std::vector<DeviceBuffer> m_;
     std::vector<DeviceBuffer> v_;
-    std::vector<const float*> grads_;
+    std::vector<float*> grads_;
     std::vector<size_t> sizes_;
 
     float lr_ = 1e-3f;

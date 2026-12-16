@@ -128,6 +128,11 @@ void BPETokenizer::rebuild() {
         vocab_.emplace_back(1, (char)(unsigned char)i);
     for (size_t i = 0; i < merges_.size(); ++i) {
         int a = merges_[i].first, b = merges_[i].second;
+        // 防御性检查：合并对必须指向已存在的 token。
+        if (a < 0 || b < 0 || (size_t)a >= vocab_.size() || (size_t)b >= vocab_.size()) {
+            merges_.resize(i);
+            break;
+        }
         ranks_[((uint64_t)(uint32_t)a << 32) | (uint32_t)b] = (int)i;
         vocab_.push_back(vocab_[(size_t)a] + vocab_[(size_t)b]);
     }
@@ -294,8 +299,14 @@ bool BPETokenizer::load(const std::string& path, BPETokenizer* out) {
 
     std::vector<std::pair<int, int>> merges;
     merges.reserve(nums.size() / 2);
-    for (size_t i = 0; i + 1 < nums.size(); i += 2)
-        merges.emplace_back(nums[i], nums[i + 1]);
+    for (size_t i = 0; i + 1 < nums.size(); i += 2) {
+        int a = nums[i], b = nums[i + 1];
+        // 合并对必须引用已经存在的 token，否则重建词表时越界。
+        if (a < 0 || b < 0 || (size_t)a >= 256 + merges.size() ||
+            (size_t)b >= 256 + merges.size())
+            return false;
+        merges.emplace_back(a, b);
+    }
     *out = BPETokenizer(merges);
     return true;
 }

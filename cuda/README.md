@@ -43,6 +43,16 @@ build\llm_cuda.exe char-lstm --steps 2000
 build\llm_cuda.exe transformer --steps 2000
 ```
 
+内置分级帮助，不需要查文档也能上手：
+
+```bat
+build\llm_cuda.exe --help              :: 子命令总览
+build\llm_cuda.exe char-lstm --help    :: 该子命令的全部选项与默认值
+build\llm_cuda.exe transformer --help
+```
+
+不带参数运行等价于 `--help`；子命令里传了不认识的选项会打印警告而不是静默忽略。
+
 ### `verify`：自检
 
 - 15 项算子自检：matmul（含转置）、softmax、GELU、LayerNorm 前向 + 数值梯度、
