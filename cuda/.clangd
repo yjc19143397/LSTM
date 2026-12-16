@@ -1,0 +1,19 @@
+# clangd 配置：让编辑器能解析 CUDA 头文件与 MSVC 标准库。
+# 真正的构建走 build.bat（nvcc），本文件只影响 IDE 的代码提示。
+# 若本机 CUDA / MSVC / Windows SDK 版本不同，改下面几行路径即可。
+CompileFlags:
+  Add:
+    - --target=x86_64-pc-windows-msvc
+    - -std=c++17
+    - "-IC:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.0/include"
+    - "-isystem"
+    - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/Tools/MSVC/14.50.35717/include"
+    - "-isystem"
+    - "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/ucrt"
+    - "-isystem"
+    - "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/um"
+    - "-isystem"
+    - "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/shared"
+    - -DNOMINMAX
+    - -DWIN32_LEAN_AND_MEAN
+    - -D_CRT_SECURE_NO_WARNINGS
