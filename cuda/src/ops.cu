@@ -11,7 +11,6 @@
 
 namespace {
 
-constexpr int TS = 16;        // matmul tile
 constexpr int RBLOCK = 256;   // 行归约线程数
 
 // ---------- 随机数 ----------

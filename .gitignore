@@ -24,4 +24,6 @@ checkpoints/
 
 # 编辑器
 .idea/
-.vscode/
+.vscode/*
+# CUDA 版需要指向 CUDA/MSVC 头文件，随项目共享
+!.vscode/c_cpp_properties.json
