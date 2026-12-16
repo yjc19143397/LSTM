@@ -22,6 +22,19 @@
 #include "ops.h"
 #include "trainer.h"
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX  // 避免 windows.h 的 min/max 宏破坏 std::min/std::max
+#endif
+#include <windows.h>
+
+#include <shellapi.h>
+#pragma comment(lib, "shell32.lib")
+#endif
+
 namespace {
 
 int g_fail = 0;
@@ -790,7 +803,7 @@ int cmd_char_lstm(const Args& args) {
         float val = eval_char_lm(*model, corpus.data, CHAR_BLOCK, CHAR_BATCH, 10);
         printf("评估（同样本分布）loss %.4f  ppl %.1f\n", val, std::exp(val));
         if (save_char_checkpoint(*model, corpus, corpus_name, ckpt_path)) {
-            printf("权重已保存 -> %s\n", ckpt_path.string().c_str());
+            printf("权重已保存 -> %s\n", ckpt_path.u8string().c_str());
         }
     }
 
@@ -1036,7 +1049,7 @@ int cmd_transformer(const Args& args) {
         const bool retrain = args.has("retrain-bpe");
         if (!retrain && fs::exists(merges_path)) {
             if (!BPETokenizer::load(merges_path.string(), &tok)) {
-                fprintf(stderr, "读取缓存分词器失败：%s\n", merges_path.string().c_str());
+                fprintf(stderr, "读取缓存分词器失败：%s\n", merges_path.u8string().c_str());
                 return 1;
             }
             printf("加载缓存分词器：词表 %d\n", tok.vocab_size());
@@ -1058,7 +1071,7 @@ int cmd_transformer(const Args& args) {
             tok = BPETokenizer::train(bpe_text, vocab_size, true);
             fs::create_directories(data_dir);
             if (tok.save(merges_path.string()))
-                printf("分词器已缓存 -> %s\n", merges_path.string().c_str());
+                printf("分词器已缓存 -> %s\n", merges_path.u8string().c_str());
         }
         cfg.vocab_size = tok.vocab_size();
         cfg.block_size = args.get_int("block-size", 256);
@@ -1098,7 +1111,7 @@ int cmd_transformer(const Args& args) {
         train_gpt(*model, train_data, val_data, steps, block, batch, 3e-4f, 100,
                   std::max(1, steps / 8));
         if (save_gpt_checkpoint(*model, tok, ckpt_path)) {
-            printf("权重已保存 -> %s\n", ckpt_path.string().c_str());
+            printf("权重已保存 -> %s\n", ckpt_path.u8string().c_str());
         }
     }
 
@@ -1279,9 +1292,47 @@ bool wants_help(int argc, char** argv) {
     return false;
 }
 
+// Windows 下 main 的 argv 是 ANSI(GBK) 编码，中文 prompt 会被按 UTF-8 解析而失效。
+// 这里直接取宽字符命令行再转 UTF-8，保证中文参数可用。
+std::vector<std::string> args_utf8(int argc, char** argv) {
+    std::vector<std::string> out;
+#ifdef _WIN32
+    int wargc = 0;
+    LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+    if (wargv != nullptr) {
+        out.reserve((size_t)wargc);
+        for (int i = 0; i < wargc; ++i) {
+            int need = WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, nullptr, 0, nullptr,
+                                           nullptr);
+            std::string s;
+            if (need > 1) {
+                s.resize((size_t)need - 1);
+                WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, &s[0], need, nullptr, nullptr);
+            }
+            out.push_back(std::move(s));
+        }
+        LocalFree(wargv);
+        return out;
+    }
+#endif
+    out.reserve((size_t)argc);
+    for (int i = 0; i < argc; ++i) out.push_back(argv[i]);
+    return out;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
+    // 换成 UTF-8 编码的参数（Windows 下原始 argv 是 ANSI）。
+    std::vector<std::string> av = args_utf8(argc, argv);
+    std::vector<char*> a8;
+    a8.reserve(av.size());
+    for (auto& s : av) a8.push_back(s.data());
+    if (!a8.empty()) {
+        argc = (int)a8.size();
+        argv = a8.data();
+    }
+
     if (argc < 2) {
         print_usage();
         return 0;
