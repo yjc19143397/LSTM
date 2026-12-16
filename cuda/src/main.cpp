@@ -1323,6 +1323,12 @@ std::vector<std::string> args_utf8(int argc, char** argv) {
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    // 源码里的中文都是 UTF-8；控制台默认代码页是 GBK，不改会导致帮助/日志乱码。
+    // 输入也切到 UTF-8，这样交互模式下读到的中文 prompt 仍是 UTF-8 字节。
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+#endif
     // 换成 UTF-8 编码的参数（Windows 下原始 argv 是 ANSI）。
     std::vector<std::string> av = args_utf8(argc, argv);
     std::vector<char*> a8;

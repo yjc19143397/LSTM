@@ -27,3 +27,5 @@ checkpoints/
 .vscode/*
 # CUDA 版需要指向 CUDA/MSVC 头文件，随项目共享
 !.vscode/c_cpp_properties.json
+# 默认构建任务走 nvcc（cuda/build.bat），同样随项目共享
+!.vscode/tasks.json
