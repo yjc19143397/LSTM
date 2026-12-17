@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <exception>
 #include <functional>
 #include <iostream>
 #include <memory>
@@ -496,15 +497,29 @@ void check_gpt_grad() {
 
 namespace fs = std::filesystem;
 
-// 从当前目录向上找项目根（含 src/llm_lab 的目录）。
+// 先从当前目录、再从可执行文件目录向上找项目根（含 src/llm_lab 的目录）。
 fs::path project_root() {
-    fs::path p = fs::current_path();
-    for (int i = 0; i < 8; ++i) {
-        if (fs::exists(p / "src" / "llm_lab")) return p;
-        if (!p.has_parent_path()) break;
-        p = p.parent_path();
+    auto find_root = [](fs::path p) {
+        for (int i = 0; i < 8; ++i) {
+            if (fs::exists(p / "src" / "llm_lab")) return p;
+            if (!p.has_parent_path()) break;
+            p = p.parent_path();
+        }
+        return fs::path();
+    };
+
+    const fs::path cwd = fs::current_path();
+    if (fs::path root = find_root(cwd); !root.empty()) return root;
+#ifdef _WIN32
+    std::vector<wchar_t> executable(32768);
+    const DWORD length =
+        GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
+    if (length > 0 && length < executable.size()) {
+        const fs::path exe_dir = fs::path(executable.data()).parent_path();
+        if (fs::path root = find_root(exe_dir); !root.empty()) return root;
     }
-    return fs::current_path();
+#endif
+    return cwd;
 }
 
 struct Args {
@@ -599,6 +614,7 @@ float train_char_lm(CharLSTM& model, const std::vector<int>& data, int steps, in
     std::vector<int> x, y;
     float avg = 0.0f;
     Timer timer;
+    ProgressBar bar(steps);
     for (int step = 1; step <= steps; ++step) {
         sample_batch(data, block, batch, true, rng, x, y);
         dx.copy_from_host(x.data(), x.size());
@@ -616,13 +632,21 @@ float train_char_lm(CharLSTM& model, const std::vector<int>& data, int steps, in
         } else {
             avg = 0.9f * avg + 0.1f * loss;
         }
-        if (step == 1 || step % log_every == 0) {
+        if (bar.enabled()) {
+            const double per = timer.elapsed_ms() / step;
+            char extra[128];
+            std::snprintf(extra, sizeof(extra), "loss %.4f  ppl %6.1f  %.1f ms/step  ETA %s",
+                          avg, std::exp(avg), per,
+                          format_eta(per * (steps - step) * 0.001).c_str());
+            bar.update(step, extra);
+        } else if (step == 1 || step % log_every == 0) {
             double ms = timer.elapsed_ms();
             printf("step %4d  loss %.4f  ppl %7.1f  %.1f ms/step\n", step, avg,
                    std::exp(avg), ms / step);
             fflush(stdout);
         }
     }
+    bar.finish();
     return avg;
 }
 
@@ -889,7 +913,8 @@ void train_gpt(GPT& model, const std::vector<int>& train_data, const std::vector
     std::mt19937 rng(12345);
     std::vector<int> x, y;
     Timer timer;
-    float last_val = 0.0f;
+    float last_val = -1.0f;
+    ProgressBar bar(steps);
     for (int step = 1; step <= steps; ++step) {
         float cur_lr;
         if (step <= warmup) {
@@ -911,7 +936,24 @@ void train_gpt(GPT& model, const std::vector<int>& train_data, const std::vector
         opt.clip_gradients(1.0f);
         opt.step(step);
 
-        if (step % eval_every == 0 || step == 1) {
+        if (bar.enabled()) {
+            if (step % eval_every == 0 || step == 1) {
+                last_val = estimate_gpt_loss(model, val_data, block, batch, 10);
+            }
+            const double per = timer.elapsed_ms() / step;
+            char extra[160];
+            if (last_val >= 0.0f) {
+                std::snprintf(extra, sizeof(extra),
+                              "loss %.4f  val %.4f  ppl %7.1f  lr %.2e  %.1f ms/step  ETA %s", loss,
+                              last_val, std::exp(last_val), cur_lr, per,
+                              format_eta(per * (steps - step) * 0.001).c_str());
+            } else {
+                std::snprintf(extra, sizeof(extra),
+                              "loss %.4f  lr %.2e  %.1f ms/step  ETA %s", loss, cur_lr, per,
+                              format_eta(per * (steps - step) * 0.001).c_str());
+            }
+            bar.update(step, extra);
+        } else if (step % eval_every == 0 || step == 1) {
             last_val = estimate_gpt_loss(model, val_data, block, batch, 10);
             double ms = timer.elapsed_ms();
             printf("step %5d  train %.4f  val %.4f  ppl %8.1f  lr %.2e  %.1f ms/step\n",
@@ -919,6 +961,7 @@ void train_gpt(GPT& model, const std::vector<int>& train_data, const std::vector
             fflush(stdout);
         }
     }
+    bar.finish();
 }
 
 bool save_gpt_checkpoint(GPT& model, const BPETokenizer& tok, const fs::path& path) {
@@ -1322,7 +1365,7 @@ std::vector<std::string> args_utf8(int argc, char** argv) {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int run_program(int argc, char** argv) {
 #ifdef _WIN32
     // 源码里的中文都是 UTF-8；控制台默认代码页是 GBK，不改会导致帮助/日志乱码。
     // 输入也切到 UTF-8，这样交互模式下读到的中文 prompt 仍是 UTF-8 字节。
@@ -1387,5 +1430,22 @@ int main(int argc, char** argv) {
     fprintf(stderr, "未知子命令：%s\n\n", cmd.c_str());
     print_usage();
     return 1;
+}
+
+int main(int argc, char** argv) {
+    try {
+        return run_program(argc, argv);
+    } catch (const std::exception& exception) {
+        // 管道/GUI 下也应得到可读原因，而不是只留下 0xE06D7363。
+        std::fflush(stdout);
+        std::fprintf(stderr, "\n未捕获的 C++ 异常：%s\n", exception.what());
+        std::fflush(stderr);
+        return 1;
+    } catch (...) {
+        std::fflush(stdout);
+        std::fprintf(stderr, "\n未捕获的未知 C++ 异常。\n");
+        std::fflush(stderr);
+        return 1;
+    }
 }
 

@@ -21,3 +21,11 @@ if errorlevel 1 (
     exit /b 1
 )
 echo [OK] build\llm_cuda.exe
+
+rem Build the native Win32 GUI after the CUDA CLI succeeds.
+cl /nologo /std:c++17 /O2 /EHsc /utf-8 /DUNICODE /D_UNICODE /W4 /Fo:build\gui.obj /Fe:build\llm_cuda_gui.exe src\gui.cpp /link /SUBSYSTEM:WINDOWS comctl32.lib comdlg32.lib user32.lib gdi32.lib
+if errorlevel 1 (
+    echo [ERROR] cl failed for GUI
+    exit /b 1
+)
+echo [OK] build\llm_cuda_gui.exe

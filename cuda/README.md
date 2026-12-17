@@ -19,7 +19,8 @@ cuda/
    ├─ trainer.h/.cu     Adam / AdamW + 梯度全局范数裁剪
    ├─ checkpoint.h/.cpp 自有二进制权重格式（替换 torch.save）
    ├─ bpe.h/.cpp        byte-level BPE 分词器 + GPT-2 风格预分词
-   └─ main.cpp          命令行入口与自检
+   ├─ main.cpp          命令行入口与自检
+   └─ gui.cpp           独立 Win32 图形界面（调用 CLI，不依赖 Qt）
 ```
 
 ## 编译
@@ -31,7 +32,8 @@ cd cuda
 build.bat
 ```
 
-脚本会调用 `vcvars64.bat` 后再执行 `nvcc`，产物为 `build\llm_cuda.exe`。
+脚本会调用 `vcvars64.bat` 后再执行 `nvcc` 与 `cl`，产物为 `build\llm_cuda.exe` 和
+`build\llm_cuda_gui.exe`。GUI 使用纯 Win32 API，不需要安装 Qt。
 若你的 VS 版本与 CUDA 官方支持列表不一致，`-allow-unsupported-compiler` 就是为此准备的；
 显式指定算力可以用 `-arch=sm_XX`（当前脚本写死 `sm_120`）。
 
@@ -42,6 +44,15 @@ build\llm_cuda.exe verify
 build\llm_cuda.exe char-lstm --steps 2000
 build\llm_cuda.exe transformer --steps 2000
 ```
+
+独立图形界面（无需 Python / Qt）：
+
+```bat
+build\llm_cuda_gui.exe
+```
+
+GUI 支持两种模型的训练与生成、权重路径选择、实时进度和日志，以及任务取消。
+它通过 `CreateProcessW` 调用同目录的 `llm_cuda.exe`，因此需要先成功构建 CLI。
 
 内置分级帮助，不需要查文档也能上手：
 
@@ -116,6 +127,18 @@ GPT 按批优先 `(B*T,C)` 存放；交叉熵在 kernel 内先减最大值再取
 
 分词器对齐已验证：用 `data/bpe_merges.json` 编码整个 `tinyshakespeare.txt`，
 C++ 与 Python 都得到 **295757** 个 token。
+
+## 训练进度条
+
+`char-lstm` / `transformer` 训练时（以及 `transformer` 首次训练 BPE 分词器时）会显示单行进度条：
+
+```
+  [=========>              ]  41.2% 824/2000  loss 2.1340  val 2.3010  ppl   10.0  lr 2.40e-04  21.3 ms/step  ETA 00:41
+```
+
+- 终端里用 `\r` 原地刷新，内容包含进度、loss / val / ppl、学习率、每步耗时与剩余时间 ETA；
+- 输出被重定向到文件或管道时自动退化为每 N 步一行日志，避免刷出一堆 `\r` 残影；
+- 终端识别不准（例如某些 IDE 内置终端）时可用环境变量强制开关：`set LLM_PROGRESS=1` / `set LLM_PROGRESS=0`。
 
 ## 性能提示
 

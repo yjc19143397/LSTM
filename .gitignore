@@ -22,6 +22,10 @@ checkpoints/
 *.ckpt
 *.cclm
 
+# .NET
+dotnet/**/bin/
+dotnet/**/obj/
+
 # 编辑器
 .idea/
 .vscode/*

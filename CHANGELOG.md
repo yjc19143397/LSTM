@@ -2,6 +2,20 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/) 风格。
 
+## [0.8.0] - 2026-12-17
+
+### 新增
+
+- Python 版 PyQt6 桌面 GUI 与 CUDA 版独立 Win32 GUI：支持模型训练、权重加载、文本生成、进度/日志显示与任务取消。
+- .NET 8 WPF 统一前端：在同一窗口选择 Python / CUDA 后端，配置训练与生成任务，并管理权重、实时日志、进度和取消操作。
+- PyQt6 与 WPF 界面的 Transformer 快速试跑：4 层、4 头、192 维、上下文 128、批大小 16。
+- CUDA 版训练与 BPE 分词进度条，终端内原地刷新，重定向时回退为间隔日志。
+
+### 修复
+
+- CUDA CLI 捕获顶层 C++ 异常并输出可读原因，避免 GUI 中只留下 `0xE06D7363` 异常码。
+- Transformer `--device` 与 PyQt6/WPF 设备列表统一使用完整的项目设备选项；CUDA 测试适配无显卡环境。
+
 ## [0.7.0] - 2026-11-18
 
 ### 新增

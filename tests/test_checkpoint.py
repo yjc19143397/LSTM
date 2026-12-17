@@ -35,7 +35,11 @@ def test_load_missing_checkpoint():
 
 def test_resolve_device_explicit():
     assert resolve_device("cpu") == "cpu"
-    assert resolve_device("cuda") == "cuda"
+    if torch.cuda.is_available():
+        assert resolve_device("cuda") == "cuda"
+    else:
+        with pytest.raises(SystemExit):
+            resolve_device("cuda")
 
 
 def test_resolve_device_npu_requires_torch_npu():

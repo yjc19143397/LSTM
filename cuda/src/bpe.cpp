@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "corpus.h"
+#include "common.h"
 
 namespace {
 
@@ -165,6 +166,7 @@ BPETokenizer BPETokenizer::train(const std::string& text, int vocab_size, bool v
     BPETokenizer tok;
     const int target = std::max(0, vocab_size - 256);
     auto t0 = std::chrono::steady_clock::now();
+    ProgressBar bar(target);
 
     for (int step = 0; step < target; ++step) {
         std::unordered_map<uint64_t, int> stats;
@@ -207,13 +209,22 @@ BPETokenizer BPETokenizer::train(const std::string& text, int vocab_size, bool v
         }
         tok.merges_.emplace_back(a, b);
 
-        if (verbose && (step + 1) % 512 == 0) {
-            double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-            printf("  BPE 合并 %d/%d  耗时 %.1fs\n", step + 1, target, sec);
-            fflush(stdout);
+        if (verbose) {
+            double sec =
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            if (bar.enabled()) {
+                char extra[96];
+                std::snprintf(extra, sizeof(extra), "已用 %.1fs  ETA %s", sec,
+                              format_eta(sec / (step + 1) * (target - step - 1)).c_str());
+                bar.update(step + 1, extra);
+            } else if ((step + 1) % 512 == 0) {
+                printf("  BPE 合并 %d/%d  耗时 %.1fs\n", step + 1, target, sec);
+                fflush(stdout);
+            }
         }
     }
 
+    bar.finish();
     tok.rebuild();
     if (verbose) {
         double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

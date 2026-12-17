@@ -16,6 +16,7 @@ lstm/
 │   ├── tokenizer.py          # byte-level BPE 分词器
 │   ├── demo.py               # 正弦序列预测 demo
 │   ├── train.py              # 训练循环（tqdm 进度条）
+│   ├── gui.py                # PyQt6 桌面界面
 │   ├── generate.py           # 字符级自回归生成
 │   ├── checkpoint.py         # 预训练权重保存/加载
 │   ├── intel_npu.py          # Intel NPU 推理（OpenVINO）
@@ -24,9 +25,11 @@ lstm/
 │   │   ├── char_lm.py        # 字符级 LSTM 语言模型
 │   │   └── transformer.py    # GPT：因果自注意力 / Pre-LN / 权重共享
 │   └── cli/main.py           # 统一命令行入口
+├── dotnet/LlmLab.Gui/         # 统一 Python / CUDA 后端的 .NET 8 WPF 前端
 ├── checkpoints/              # 训练产物（git 忽略）
 ├── tests/                    # pytest 单元测试
-├── run.py                    # 免安装运行入口
+├── run.py                    # 免安装命令行入口
+├── run_gui.py                # 免安装 PyQt6 图形界面入口
 ├── pyproject.toml            # 包配置与 pytest 配置
 └── requirements.txt
 ```
@@ -64,6 +67,34 @@ python run.py transformer --interactive --temperature 0.8 --top-k 30 # 交互 + 
 ```powershell
 pip install -e ".[dev]"
 llm-lab transformer --steps 2000
+```
+
+## 图形界面
+
+Python 版提供独立的 PyQt6 桌面界面：
+
+```powershell
+python run_gui.py
+```
+
+界面支持 LSTM / Transformer 训练、加载已有权重、设置生成参数、查看实时日志与进度，
+以及取消正在运行的任务。训练与生成仍由现有 `run.py` 命令行入口执行，不复制模型逻辑。
+安装为包后也可以运行 `llm-lab-gui`。CUDA C++ 版另有独立 Win32 GUI，见 `cuda/README.md`。
+
+Windows 上还可以使用统一的 .NET 8 WPF 前端（需要 .NET 8 SDK，无第三方 NuGet 依赖）：
+
+```powershell
+dotnet run --project dotnet/LlmLab.Gui/LlmLab.Gui.csproj
+```
+
+WPF 前端可在同一窗口选择 Python 或 CUDA 后端，支持模型与语料切换、训练/生成参数、
+权重保存和加载、实时日志、进度显示及任务取消。它只负责调用现有 CLI，不包含模型算法。
+
+PyQt6 与 WPF 界面的 Transformer 均可勾选“快速试跑”，使用 4 层、4 头、192 维、
+上下文 128 和批大小 16，避免演示时直接启动默认大模型。已有权重可配合 0 步只生成：
+
+```bash
+python run.py transformer --steps 0 --load checkpoints/transformer_demo.pt --prompt "ROMEO:"
 ```
 
 ## 设备选择（多厂商 NPU / CUDA / CPU）

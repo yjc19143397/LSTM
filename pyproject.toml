@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-lab"
-version = "0.7.0"
+version = "0.8.0"
 description = "从零实现 LSTM 与 Transformer 语言模型的项目"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -12,6 +12,7 @@ license = { text = "MIT" }
 dependencies = [
     "torch>=2.0",
     "tqdm>=4.66",
+    "PyQt6>=6.6",
 ]
 
 [project.optional-dependencies]
@@ -21,6 +22,7 @@ dev = [
 
 [project.scripts]
 llm-lab = "llm_lab.cli.main:main"
+llm-lab-gui = "llm_lab.gui:main"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

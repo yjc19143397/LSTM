@@ -303,7 +303,7 @@ def build_parser() -> argparse.ArgumentParser:
                       help="--prompt / 交互模式使用的采样温度")
     p_tr.add_argument("--top-k", type=int, default=40, help="top-k 采样")
     p_tr.add_argument("--device", default="auto",
-                      choices=["auto", "npu", "cuda", "cpu"],
+                      choices=DEVICE_CHOICES,
                       help=f"运行设备：auto 自动选择，或显式指定 "
                            f"{', '.join(DEVICE_CHOICES[1:])}")
     p_tr.add_argument("--checkpoint",
