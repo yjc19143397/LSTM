@@ -5,6 +5,7 @@ using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 
@@ -18,18 +19,22 @@ public partial class MainWindow : Window
     private const int MaxLogCharacters = 1_000_000;
 
     private readonly string _projectRoot;
+    private AdvancedOptions _pythonOptions = new();
+    private AdvancedOptions _cudaOptions = new();
     private CancellationTokenSource? _cancellation;
+    private StreamWriter? _processInput;
     private string _defaultCheckpoint = "";
     private long _lastProgressTimestamp;
     private bool _ready;
     private bool _running;
     private bool _closeAfterRun;
+    private bool _activeInteractive;
+    private bool _sendingInput;
 
     public MainWindow()
     {
         InitializeComponent();
         _projectRoot = ProjectLocator.FindRoot();
-        ProjectRootText.Text = _projectRoot;
         _ready = true;
         RefreshOptions();
     }
@@ -37,8 +42,7 @@ public partial class MainWindow : Window
     private bool IsPython => BackendCombo.SelectedIndex == 0;
     private string SelectedModel =>
         (ModelCombo.SelectedItem as ComboBoxItem)?.Content as string ?? "char-lstm";
-    private string SelectedDevice =>
-        (DeviceCombo.SelectedItem as ComboBoxItem)?.Content as string ?? "auto";
+    private AdvancedOptions CurrentOptions => IsPython ? _pythonOptions : _cudaOptions;
 
     private void RefreshOptions()
     {
@@ -51,17 +55,13 @@ public partial class MainWindow : Window
         CorpusCombo.Items.Add("nltk-words");
         CorpusCombo.SelectedIndex = 0;
 
-        PythonPathPanel.Visibility = isPython ? Visibility.Visible : Visibility.Collapsed;
-        DevicePanel.Visibility = isPython ? Visibility.Visible : Visibility.Collapsed;
-        CustomDataText.IsEnabled = !isPython || isTransformer;
-        CustomDataBrowse.IsEnabled = !isPython || isTransformer;
-        QuickRunCheck.IsEnabled = isTransformer;
         BackendHintText.Text = isPython
-            ? "调用 run.py，使用当前 Python 环境中的 PyTorch。"
+            ? "调用 run.py，使用高级参数中的 Python 解释器与 PyTorch 设备。"
             : "调用 cuda/build/llm_cuda.exe，使用本机 NVIDIA CUDA。";
 
         UpdateDefaultCheckpoint();
         UpdateCorpusAvailability();
+        UpdateAdvancedSummary();
     }
 
     private void UpdateDefaultCheckpoint()
@@ -77,8 +77,28 @@ public partial class MainWindow : Window
     private void UpdateCorpusAvailability()
     {
         if (!_ready) return;
-        bool customEnabled = CustomDataText.IsEnabled && !string.IsNullOrWhiteSpace(CustomDataText.Text);
-        CorpusCombo.IsEnabled = !customEnabled;
+        bool customEnabled = !IsPython || SelectedModel == "transformer";
+        bool hasCustomData = customEnabled && !string.IsNullOrWhiteSpace(CurrentOptions.CustomDataPath);
+        CorpusCombo.IsEnabled = !hasCustomData;
+    }
+
+    private void UpdateAdvancedSummary()
+    {
+        if (!_ready) return;
+        AdvancedOptions options = CurrentOptions;
+        string modelSummary = SelectedModel == "transformer"
+            ? $"{options.LayerCount} 层 / {options.HeadCount} 头 / {options.EmbeddingSize} 维，上下文 {options.BlockSize}，批大小 {options.BatchSize}"
+            : IsPython
+                ? options.Scratch ? "手写 MyLSTM" : "PyTorch nn.LSTM"
+                : "CUDA 手写 LSTM";
+        string deviceSummary = IsPython ? options.Device : "CUDA";
+        string interactiveSummary = options.Interactive ? "，交互模式" : "";
+        string dataSummary = !string.IsNullOrWhiteSpace(options.CustomDataPath) &&
+                             (!IsPython || SelectedModel == "transformer")
+            ? "，自定义语料"
+            : "";
+        AdvancedSummaryText.Text =
+            $"{deviceSummary} · {modelSummary} · 温度 {options.Temperature:0.########} · Top-k {options.TopK}{dataSummary}{interactiveSummary}";
     }
 
     private void BackendOrModelChanged(object sender, SelectionChangedEventArgs e)
@@ -86,21 +106,77 @@ public partial class MainWindow : Window
         RefreshOptions();
     }
 
-    private void CustomDataChanged(object sender, TextChangedEventArgs e)
+    private void OpenAdvancedOptions(object sender, RoutedEventArgs e)
     {
+        if (_running) return;
+        bool isPython = IsPython;
+        var dialog = new AdvancedOptionsWindow(
+            _projectRoot, isPython, SelectedModel == "transformer", CurrentOptions)
+        {
+            Owner = this,
+        };
+        if (dialog.ShowDialog() != true) return;
+        if (isPython) _pythonOptions = dialog.Options;
+        else _cudaOptions = dialog.Options;
         UpdateCorpusAvailability();
+        UpdateAdvancedSummary();
+        SetStatus("高级参数已更新", Color.FromRgb(37, 99, 235));
     }
 
-    private void BrowseCustomData(object sender, RoutedEventArgs e)
+    private void ApplyQuickPreset(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog
+        if (_running) return;
+        if (SelectedModel != "transformer")
         {
-            Title = "选择 UTF-8 语料文件",
-            Filter = "文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*",
-            InitialDirectory = Path.Combine(_projectRoot, "data"),
-            FileName = CustomDataText.Text,
-        };
-        if (dialog.ShowDialog(this) == true) CustomDataText.Text = dialog.FileName;
+            MessageBox.Show(this, "快速试跑预设仅适用于 Transformer，请先切换模型。",
+                "快速试跑", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        CurrentOptions.ApplyQuickPreset();
+        UpdateAdvancedSummary();
+        SetStatus("已填入快速试跑参数", Color.FromRgb(37, 99, 235));
+    }
+
+    private void ResetAdvancedOptions(object sender, RoutedEventArgs e)
+    {
+        if (_running) return;
+        CurrentOptions.Reset();
+        UpdateCorpusAvailability();
+        UpdateAdvancedSummary();
+        SetStatus("已恢复当前后端的默认高级参数", Color.FromRgb(100, 116, 139));
+    }
+
+    private void OpenProjectDirectory(object sender, RoutedEventArgs e)
+    {
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = "explorer.exe",
+            Arguments = "\"" + _projectRoot + "\"",
+            UseShellExecute = true,
+        });
+    }
+
+    private void ExitApplication(object sender, RoutedEventArgs e)
+    {
+        Close();
+    }
+
+    private void ShowUsage(object sender, RoutedEventArgs e)
+    {
+        MessageBox.Show(this,
+            "主界面用于选择后端、模型、语料、步数、提示词和权重。\n\n" +
+            "“设置 → 高级参数”提供设备、采样、多提示词、交互模式、自定义语料、BPE 和模型结构参数。\n" +
+            "快速试跑只填入一组 Transformer 小模型参数，填入后仍可自由修改。\n\n" +
+            "训练步数设为 0 并加载已有权重可只生成。启用交互模式后，可在日志下方持续输入提示词；空行或 exit/quit 退出。",
+            "使用说明", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void ShowAbout(object sender, RoutedEventArgs e)
+    {
+        MessageBox.Show(this,
+            $"LLM Lab Studio 0.8.0\n.NET 11 WPF 前端\n\n项目目录：\n{_projectRoot}\n\n" +
+            "训练与生成由项目现有 Python / CUDA 命令行后端执行。",
+            "关于 LLM Lab Studio", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void BrowseCheckpoint(object sender, RoutedEventArgs e)
@@ -143,6 +219,8 @@ public partial class MainWindow : Window
         _running = true;
         _closeAfterRun = false;
         _lastProgressTimestamp = 0;
+        _activeInteractive = CurrentOptions.Interactive;
+        _processInput = null;
         var cancellation = new CancellationTokenSource();
         _cancellation = cancellation;
         SetRunning(true);
@@ -159,7 +237,8 @@ public partial class MainWindow : Window
         try
         {
             int exitCode = await BackendProcessRunner.RunAsync(
-                fileName, arguments, _projectRoot, IsPython, HandleOutput, cancellation.Token);
+                fileName, arguments, _projectRoot, IsPython, HandleOutput,
+                writer => _processInput = writer, cancellation.Token);
             RunProgress.IsIndeterminate = false;
             if (cancellation.IsCancellationRequested)
             {
@@ -191,6 +270,9 @@ public partial class MainWindow : Window
         finally
         {
             _running = false;
+            _activeInteractive = false;
+            _processInput = null;
+            InteractiveInputText.Text = "";
             SetRunning(false);
             cancellation.Dispose();
             if (ReferenceEquals(_cancellation, cancellation)) _cancellation = null;
@@ -214,8 +296,55 @@ public partial class MainWindow : Window
     private void SetRunning(bool running)
     {
         SettingsPanel.IsEnabled = !running;
+        AdvancedButton.IsEnabled = !running;
+        SettingsMenu.IsEnabled = !running;
         StartButton.IsEnabled = !running;
         CancelButton.IsEnabled = running;
+        InteractivePanel.Visibility = running && _activeInteractive
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private async void SendInteractiveInput(object sender, RoutedEventArgs e)
+    {
+        await SendInputAsync();
+    }
+
+    private async void InteractiveInputKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        await SendInputAsync();
+    }
+
+    private async Task SendInputAsync()
+    {
+        if (!_running || !_activeInteractive || _sendingInput) return;
+        if (_processInput is null)
+        {
+            AppendLog("后端尚未完成启动，请稍后再发送交互输入。");
+            return;
+        }
+
+        _sendingInput = true;
+        SendInputButton.IsEnabled = false;
+        string text = InteractiveInputText.Text;
+        try
+        {
+            await _processInput.WriteLineAsync(text);
+            await _processInput.FlushAsync();
+            AppendLog("交互输入 > " + (text.Length == 0 ? "（空行）" : text));
+            InteractiveInputText.Text = "";
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            AppendLog("交互输入发送失败：" + exception.Message);
+        }
+        finally
+        {
+            _sendingInput = false;
+            SendInputButton.IsEnabled = _running && _activeInteractive;
+        }
     }
 
     private void SetStatus(string text, Color color)
@@ -286,11 +415,10 @@ public partial class MainWindow : Window
         steps = 0;
         bool isPython = IsPython;
         string model = SelectedModel;
+        AdvancedOptions options = CurrentOptions;
 
         if (!TryReadInt(StepsText, "训练步数", 0, out steps) ||
-            !TryReadInt(MaxTokensText, "最大生成长度", 0, out int maxTokens) ||
-            !TryReadTemperature(out double temperature) ||
-            !TryReadInt(TopKText, "Top-k", isPython ? 1 : 0, out int topK))
+            !TryReadInt(MaxTokensText, "最大生成长度", 0, out int maxTokens))
             return false;
 
         string checkpoint = ResolveProjectPath(CheckpointText.Text.Trim());
@@ -300,11 +428,11 @@ public partial class MainWindow : Window
             return false;
         }
 
-        string customData = ResolveProjectPath(CustomDataText.Text.Trim());
+        string customData = ResolveProjectPath(options.CustomDataPath.Trim());
         bool customEnabled = !isPython || model == "transformer";
         if (customEnabled && customData.Length > 0 && !File.Exists(customData))
         {
-            ShowValidation(CustomDataText, "自定义语料文件不存在。");
+            ShowValidation(AdvancedButton, "自定义语料文件不存在，请在高级参数中重新选择。");
             return false;
         }
 
@@ -317,10 +445,10 @@ public partial class MainWindow : Window
 
         if (isPython)
         {
-            fileName = PythonPathText.Text.Trim();
+            fileName = options.PythonPath.Trim();
             if (fileName.Length == 0)
             {
-                ShowValidation(PythonPathText, "请填写 Python 解释器路径或命令名。");
+                ShowValidation(AdvancedButton, "请在高级参数中填写 Python 解释器路径或命令名。");
                 return false;
             }
             if (Path.IsPathRooted(fileName) || fileName.Contains('/') || fileName.Contains('\\'))
@@ -328,7 +456,7 @@ public partial class MainWindow : Window
                 fileName = ResolveProjectPath(fileName);
                 if (!File.Exists(fileName))
                 {
-                    ShowValidation(PythonPathText, "Python 解释器路径不存在；命令名会从 PATH 查找。");
+                    ShowValidation(AdvancedButton, "Python 解释器路径不存在；命令名会从 PATH 查找。");
                     return false;
                 }
             }
@@ -352,21 +480,31 @@ public partial class MainWindow : Window
         arguments.Add("--max-new-tokens");
         arguments.Add(maxTokens.ToString(CultureInfo.InvariantCulture));
         arguments.Add("--temperature");
-        arguments.Add(temperature.ToString("0.########", CultureInfo.InvariantCulture));
+        arguments.Add(options.Temperature.ToString("0.########", CultureInfo.InvariantCulture));
         arguments.Add("--top-k");
-        arguments.Add(topK.ToString(CultureInfo.InvariantCulture));
+        arguments.Add(options.TopK.ToString(CultureInfo.InvariantCulture));
         if (isPython)
         {
             arguments.Add("--device");
-            arguments.Add(SelectedDevice);
+            arguments.Add(options.Device);
+            if (model == "char-lstm" && options.Scratch) arguments.Add("--scratch");
+            if (options.IntelNpu) arguments.Add("--intel-npu");
         }
-        if (model == "transformer" && QuickRunCheck.IsChecked == true)
+
+        if (model == "transformer")
         {
             arguments.AddRange(new[]
             {
-                "--n-layer", "4", "--n-head", "4", "--n-embd", "192",
-                "--block-size", "128", "--batch-size", "16",
+                "--n-layer", options.LayerCount.ToString(CultureInfo.InvariantCulture),
+                "--n-head", options.HeadCount.ToString(CultureInfo.InvariantCulture),
+                "--n-embd", options.EmbeddingSize.ToString(CultureInfo.InvariantCulture),
+                "--block-size", options.BlockSize.ToString(CultureInfo.InvariantCulture),
+                "--batch-size", options.BatchSize.ToString(CultureInfo.InvariantCulture),
+                "--vocab-size", options.VocabularySize.ToString(CultureInfo.InvariantCulture),
+                "--bpe-chars", options.BpeCharacters.ToString(CultureInfo.InvariantCulture),
+                "--bpe-extra", options.BpeExtra,
             });
+            if (options.RetrainBpe) arguments.Add("--retrain-bpe");
         }
 
         if (customEnabled && customData.Length > 0)
@@ -385,6 +523,15 @@ public partial class MainWindow : Window
             arguments.Add("--prompt");
             arguments.Add(PromptText.Text);
         }
+        string[] additionalPrompts = options.AdditionalPrompts.Split(
+            new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+        foreach (string prompt in additionalPrompts)
+        {
+            if (prompt.Length == 0) continue;
+            arguments.Add("--prompt");
+            arguments.Add(prompt);
+        }
+
         arguments.Add("--checkpoint");
         arguments.Add(checkpoint);
         if (load.Length > 0)
@@ -392,6 +539,7 @@ public partial class MainWindow : Window
             arguments.Add("--load");
             arguments.Add(load);
         }
+        if (options.Interactive) arguments.Add("--interactive");
         return true;
     }
 
@@ -408,23 +556,6 @@ public partial class MainWindow : Window
         {
             ShowValidation(textBox, $"{name}必须是大于或等于 {minimum} 的整数。");
             value = 0;
-            return false;
-        }
-        return true;
-    }
-
-    private bool TryReadTemperature(out double temperature)
-    {
-        bool parsed = double.TryParse(
-                          TemperatureText.Text.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture,
-                          out temperature) ||
-                      double.TryParse(
-                          TemperatureText.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture,
-                          out temperature);
-        if (!parsed || !double.IsFinite(temperature) || temperature <= 0.0)
-        {
-            ShowValidation(TemperatureText, "采样温度必须是大于 0 的有限数值。");
-            temperature = 0.0;
             return false;
         }
         return true;

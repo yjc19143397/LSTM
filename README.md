@@ -1,38 +1,50 @@
 # llm-lab
 
-从零实现的小型语言模型实验项目：手写 LSTM 门控单元、字符级 char-rnn、byte-level BPE 分词器与 GPT 风格 Transformer。全部基于 PyTorch，代码按功能分层，便于阅读与扩展。
+从零实现的小型语言模型实验项目：手写 LSTM 门控单元、字符级 char-rnn、byte-level BPE 分词器与 GPT 风格 Transformer。Python 版基于 PyTorch，另提供独立 CUDA C++ 实现，以及 PyQt6、Win32 和 .NET 11 WPF 图形界面。
 
 ## 项目结构
 
 ```
 lstm/
-├── data/                     # 语料与分词器缓存
-│   ├── tinyshakespeare.txt   # 1.1MB 英文语料
-│   ├── nltk_words.txt        # NLTK 英文词表（235,886 词）
-│   └── bpe_merges.json       # BPE 合并规则缓存
-├── src/llm_lab/
-│   ├── config.py             # 路径、设备、cuDNN 开关
-│   ├── data.py               # 语料加载、字符词表、批采样
-│   ├── tokenizer.py          # byte-level BPE 分词器
-│   ├── demo.py               # 正弦序列预测 demo
-│   ├── train.py              # 训练循环（tqdm 进度条）
-│   ├── gui.py                # PyQt6 桌面界面
-│   ├── generate.py           # 字符级自回归生成
-│   ├── checkpoint.py         # 预训练权重保存/加载
-│   ├── intel_npu.py          # Intel NPU 推理（OpenVINO）
+├── .vscode/                     # 共享的 CUDA IntelliSense 与构建任务
+├── data/                        # 语料与共享分词器资产
+│   ├── tinyshakespeare.txt      # 1.1MB 英文语料
+│   ├── nltk_words.txt           # NLTK 英文词表（235,886 词）
+│   └── bpe_merges.json          # Python / CUDA 共享的 BPE 合并规则
+├── src/llm_lab/                 # Python 包
+│   ├── cli/main.py              # 统一命令行入口
 │   ├── models/
-│   │   ├── lstm.py           # 手写 LSTM 单元与多层堆叠、对齐验证
-│   │   ├── char_lm.py        # 字符级 LSTM 语言模型
-│   │   └── transformer.py    # GPT：因果自注意力 / Pre-LN / 权重共享
-│   └── cli/main.py           # 统一命令行入口
-├── dotnet/LlmLab.Gui/         # 统一 Python / CUDA 后端的 .NET 11 WPF 前端
-├── checkpoints/              # 训练产物（git 忽略）
-├── tests/                    # pytest 单元测试
-├── run.py                    # 免安装命令行入口
-├── run_gui.py                # 免安装 PyQt6 图形界面入口
-├── pyproject.toml            # 包配置与 pytest 配置
-└── requirements.txt
+│   │   ├── lstm.py              # 手写 LSTM 单元与多层堆叠
+│   │   ├── char_lm.py           # 字符级 LSTM 语言模型
+│   │   └── transformer.py       # GPT：因果自注意力 / Pre-LN / 权重共享
+│   ├── config.py                # 路径、设备、cuDNN 开关
+│   ├── data.py                  # 语料加载、字符词表、批采样
+│   ├── tokenizer.py             # byte-level BPE 分词器
+│   ├── train.py                 # 训练循环
+│   ├── generate.py              # 自回归生成
+│   ├── checkpoint.py            # 权重保存与加载
+│   ├── intel_npu.py             # Intel NPU 推理（OpenVINO）
+│   ├── demo.py                  # 正弦序列预测 demo
+│   └── gui.py                   # PyQt6 桌面界面
+├── cuda/                        # 独立 CUDA C++ 实现
+│   ├── src/                     # 模型、算子、训练、分词、CLI 与 Win32 GUI
+│   ├── build.bat                # nvcc / MSVC 构建入口
+│   ├── build/                   # 本地可执行程序（git 忽略）
+│   └── README.md                # CUDA 构建、参数与实现说明
+├── dotnet/LlmLab.Gui/           # 统一 Python / CUDA 后端的 .NET 11 WPF 前端
+│   ├── MainWindow.xaml[.cs]     # 主窗口与流程控制
+│   ├── AdvancedOptions.*        # 完整高级参数窗口
+│   ├── BackendServices.cs       # 后端进程、参数、输出与交互输入
+│   └── LlmLab.Gui.csproj        # WPF 项目配置
+├── tests/                       # pytest 单元测试
+├── checkpoints/                 # 本地训练权重（git 忽略）
+├── run.py                       # 免安装 Python 命令行入口
+├── run_gui.py                   # 免安装 PyQt6 图形界面入口
+├── pyproject.toml               # Python 包与 pytest 配置
+└── requirements.txt             # Python 运行依赖
 ```
+
+源码、语料和共享编辑器配置纳入版本控制；`checkpoints/`、`cuda/build/`、.NET 的 `bin/`、`obj/` 以及 Python 缓存均为本地生成物，不与源码混放。
 
 ## 快速开始
 
@@ -87,11 +99,13 @@ Windows 上还可以使用统一的 .NET 11 WPF 前端（需要 .NET 11 SDK，�
 dotnet run --project dotnet/LlmLab.Gui/LlmLab.Gui.csproj
 ```
 
-WPF 前端可在同一窗口选择 Python 或 CUDA 后端，支持模型与语料切换、训练/生成参数、
-权重保存和加载、实时日志、进度显示及任务取消。它只负责调用现有 CLI，不包含模型算法。
+WPF 前端可在同一窗口选择 Python 或 CUDA 后端。主界面保留模型、语料、步数、提示词与权重等常用操作；
+文件、设置、帮助菜单位于窗口顶部。“设置 → 高级参数”提供设备、采样、多提示词、交互模式、
+自定义语料、BPE 与模型结构等完整 CLI 参数。交互模式启用后，可直接在日志下方持续输入提示词。
+它只负责调用现有 CLI，不包含模型算法。
 
-PyQt6 与 WPF 界面的 Transformer 均可勾选“快速试跑”，使用 4 层、4 头、192 维、
-上下文 128 和批大小 16，避免演示时直接启动默认大模型。已有权重可配合 0 步只生成：
+PyQt6 可勾选 Transformer“快速试跑”，WPF 可通过设置菜单填入相同预设：4 层、4 头、192 维、
+上下文 128 和批大小 16。WPF 预设填入后仍可在高级参数中修改。已有权重可配合 0 步只生成：
 
 ```bash
 python run.py transformer --steps 0 --load checkpoints/transformer_demo.pt --prompt "ROMEO:"

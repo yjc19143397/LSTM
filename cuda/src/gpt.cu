@@ -16,7 +16,10 @@ __device__ inline float rnd01(uint64_t x) {
     x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
     x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
     x ^= x >> 31;
-    return (float)((x >> 11) * 0x1.0p-53);
+
+    // 取高 23 位，除以 2^23
+    // 0x1.0p-23f 是 2 的 -23 次方的 float 表示
+    return (float)(x >> 41) * 0x1.0p-23f;
 }
 
 __global__ void add_pos_emb_kernel(float* __restrict__ x, const float* __restrict__ pos,

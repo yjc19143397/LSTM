@@ -35,6 +35,7 @@ internal static class BackendProcessRunner
         string workingDirectory,
         bool isPython,
         Action<string> onOutput,
+        Action<StreamWriter>? onStarted,
         CancellationToken cancellationToken)
     {
         var startInfo = new ProcessStartInfo
@@ -42,8 +43,10 @@ internal static class BackendProcessRunner
             FileName = fileName,
             WorkingDirectory = workingDirectory,
             UseShellExecute = false,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false),
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
             CreateNoWindow = true,
@@ -76,6 +79,7 @@ internal static class BackendProcessRunner
 
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
+        onStarted?.Invoke(process.StandardInput);
         if (cancellationToken.IsCancellationRequested) KillProcessTree(process);
 
         await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);

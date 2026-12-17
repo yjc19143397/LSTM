@@ -1,0 +1,242 @@
+<Window x:Class="LlmLab.Gui.AdvancedOptionsWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="高级参数" Width="720" Height="720" MinWidth="640" MinHeight="560"
+        ResizeMode="CanResize" WindowStartupLocation="CenterOwner"
+        Background="#F4F7FB" FontFamily="Microsoft YaHei UI" FontSize="13">
+    <Window.Resources>
+        <SolidColorBrush x:Key="AccentBrush" Color="#2563EB" />
+        <SolidColorBrush x:Key="TextBrush" Color="#172033" />
+        <SolidColorBrush x:Key="MutedBrush" Color="#64748B" />
+        <Style TargetType="Label">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="Padding" Value="0,0,0,6" />
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="BorderBrush" Value="#D9E1EC" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="9,7" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="BorderBrush" Value="#D9E1EC" />
+            <Setter Property="Padding" Value="8,5" />
+        </Style>
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#475569" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#334155" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="BorderBrush" Value="#D9E1EC" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="15,8" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style x:Key="PrimaryButton" TargetType="Button"
+               BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="24,10" />
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="White" BorderBrush="#E2E8F0"
+                BorderThickness="0,0,0,1" Padding="24,18">
+            <StackPanel>
+                <TextBlock Text="高级参数" FontSize="22" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextBrush}" />
+                <TextBlock x:Name="ContextText" Foreground="{StaticResource MutedBrush}"
+                           Margin="0,6,0,0" />
+            </StackPanel>
+        </Border>
+
+        <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#E2E8F0"
+                BorderThickness="0,1,0,0" Padding="20,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button Content="恢复默认" Click="RestoreDefaults_Click" />
+                <TextBlock Grid.Column="1" Text="修改仅在点击“确定”后生效"
+                           Foreground="{StaticResource MutedBrush}" FontSize="12"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Margin="14,0" TextWrapping="Wrap" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button Content="取消" IsCancel="True" Click="Cancel_Click"
+                            Margin="0,0,10,0" Padding="20,10" />
+                    <Button Content="确定" IsDefault="True" Style="{StaticResource PrimaryButton}"
+                            Click="Confirm_Click" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="22">
+                <Border x:Name="PythonCard" Background="White" BorderBrush="#E2E8F0"
+                        BorderThickness="1" CornerRadius="10" Padding="20" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="Python 后端" FontSize="17" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextBrush}" Margin="0,0,0,14" />
+                        <Label Content="Python 解释器（命令名或完整路径）" />
+                        <TextBox x:Name="PythonPathText" Margin="0,0,0,14" />
+
+                        <Label Content="运行设备" />
+                        <ComboBox x:Name="DeviceCombo" Margin="0,0,0,14">
+                            <ComboBoxItem Content="auto" />
+                            <ComboBoxItem Content="cpu" />
+                            <ComboBoxItem Content="cuda" />
+                            <ComboBoxItem Content="npu" />
+                            <ComboBoxItem Content="mlu" />
+                            <ComboBoxItem Content="musa" />
+                            <ComboBoxItem Content="dipu" />
+                            <ComboBoxItem Content="xpu" />
+                            <ComboBoxItem Content="mps" />
+                        </ComboBox>
+
+                        <CheckBox x:Name="ScratchCheck" Content="使用手写 MyLSTM 代替 nn.LSTM（--scratch）"
+                                  Margin="0,0,0,10" />
+                        <CheckBox x:Name="IntelNpuCheck" Content="启用 Intel NPU（--intel-npu）" />
+                    </StackPanel>
+                </Border>
+
+                <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1"
+                        CornerRadius="10" Padding="20" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="采样与交互" FontSize="17" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextBrush}" Margin="0,0,0,14" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <Label Content="采样温度（Temperature）" />
+                                <TextBox x:Name="TemperatureText" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <Label Content="Top-k" />
+                                <TextBox x:Name="TopKText" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Label Content="附加提示词（每行一个 --prompt）" Margin="0,14,0,6" />
+                        <TextBox x:Name="AdditionalPromptsText" MinHeight="92"
+                                 AcceptsReturn="True" TextWrapping="Wrap"
+                                 VerticalContentAlignment="Top"
+                                 VerticalScrollBarVisibility="Auto" />
+                        <CheckBox x:Name="InteractiveCheck" Content="生成后进入交互模式（--interactive）"
+                                  Margin="0,14,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="CustomDataCard" Background="White" BorderBrush="#E2E8F0"
+                        BorderThickness="1" CornerRadius="10" Padding="20" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="自定义语料" FontSize="17" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="选择 UTF-8 文本文件；留空则使用内置语料。"
+                                   Foreground="{StaticResource MutedBrush}" FontSize="12"
+                                   Margin="0,5,0,14" TextWrapping="Wrap" />
+                        <Label Content="语料文件路径（可填写项目相对路径）" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="CustomDataPathText" />
+                            <Button Grid.Column="2" Content="浏览" Click="BrowseCustomData_Click"
+                                    Padding="12,7" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="TransformerCard" Background="White" BorderBrush="#E2E8F0"
+                        BorderThickness="1" CornerRadius="10" Padding="20" Margin="0,0,0,2">
+                    <StackPanel>
+                        <TextBlock Text="Transformer 结构与 BPE" FontSize="17" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="快速试跑建议：4 层、4 头、192 维、上下文 128、批大小 16。"
+                                   Foreground="{StaticResource MutedBrush}" FontSize="12"
+                                   Margin="0,5,0,14" TextWrapping="Wrap" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="14" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="14" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <StackPanel Grid.Row="0" Grid.Column="0">
+                                <Label Content="词表大小（Vocabulary size）" />
+                                <TextBox x:Name="VocabularySizeText" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="0" Grid.Column="2">
+                                <Label Content="上下文长度（Block size）" />
+                                <TextBox x:Name="BlockSizeText" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="2" Grid.Column="0">
+                                <Label Content="批大小（Batch size）" />
+                                <TextBox x:Name="BatchSizeText" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="2" Grid.Column="2">
+                                <Label Content="层数（Layer count）" />
+                                <TextBox x:Name="LayerCountText" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="4" Grid.Column="0">
+                                <Label Content="注意力头数（Head count）" />
+                                <TextBox x:Name="HeadCountText" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="4" Grid.Column="2">
+                                <Label Content="嵌入维度（Embedding size）" />
+                                <TextBox x:Name="EmbeddingSizeText" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Separator Margin="0,18" Background="#E2E8F0" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <Label Content="BPE 采样字符数（0 = 全部语料）" />
+                                <TextBox x:Name="BpeCharactersText" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <Label Content="BPE 额外语料" />
+                                <ComboBox x:Name="BpeExtraCombo">
+                                    <ComboBoxItem Content="none" />
+                                    <ComboBoxItem Content="nltk-words" />
+                                </ComboBox>
+                            </StackPanel>
+                        </Grid>
+                        <CheckBox x:Name="RetrainBpeCheck" Content="重新训练 BPE 分词器（--retrain-bpe）"
+                                  Margin="0,14,0,0" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

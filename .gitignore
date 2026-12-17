@@ -12,6 +12,7 @@ env/
 
 # 测试与缓存
 .pytest_cache/
+.screenshots/
 .coverage
 htmlcov/
 

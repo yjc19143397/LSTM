@@ -1,5 +1,6 @@
 @echo off
 setlocal
+cd /d "%~dp0"
 rem Build llm-lab CUDA C++ edition.
 rem CUDA 13 officially supports up to VS 2022; this machine has VS 18 BuildTools,
 rem so -allow-unsupported-compiler is required to bypass the host compiler check.
