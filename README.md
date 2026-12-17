@@ -25,7 +25,7 @@ lstm/
 │   │   ├── char_lm.py        # 字符级 LSTM 语言模型
 │   │   └── transformer.py    # GPT：因果自注意力 / Pre-LN / 权重共享
 │   └── cli/main.py           # 统一命令行入口
-├── dotnet/LlmLab.Gui/         # 统一 Python / CUDA 后端的 .NET 8 WPF 前端
+├── dotnet/LlmLab.Gui/         # 统一 Python / CUDA 后端的 .NET 11 WPF 前端
 ├── checkpoints/              # 训练产物（git 忽略）
 ├── tests/                    # pytest 单元测试
 ├── run.py                    # 免安装命令行入口
@@ -81,7 +81,7 @@ python run_gui.py
 以及取消正在运行的任务。训练与生成仍由现有 `run.py` 命令行入口执行，不复制模型逻辑。
 安装为包后也可以运行 `llm-lab-gui`。CUDA C++ 版另有独立 Win32 GUI，见 `cuda/README.md`。
 
-Windows 上还可以使用统一的 .NET 8 WPF 前端（需要 .NET 8 SDK，无第三方 NuGet 依赖）：
+Windows 上还可以使用统一的 .NET 11 WPF 前端（需要 .NET 11 SDK，无第三方 NuGet 依赖）：
 
 ```powershell
 dotnet run --project dotnet/LlmLab.Gui/LlmLab.Gui.csproj
