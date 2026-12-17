@@ -10,7 +10,7 @@ lstm/
 ├── data/                        # 语料与共享分词器资产
 │   ├── tinyshakespeare.txt      # 1.1MB 英文语料
 │   ├── nltk_words.txt           # NLTK 英文词表（235,886 词）
-│   └── bpe_merges.json          # Python / CUDA 共享的 BPE 合并规则
+│   └── bpe_merges.json          # 随项目提供的初始 BPE 合并规则
 ├── src/llm_lab/                 # Python 包
 │   ├── cli/main.py              # 统一命令行入口
 │   ├── models/
@@ -37,14 +37,18 @@ lstm/
 │   ├── BackendServices.cs       # 后端进程、参数、输出与交互输入
 │   └── LlmLab.Gui.csproj        # WPF 项目配置
 ├── tests/                       # pytest 单元测试
-├── checkpoints/                 # 本地训练权重（git 忽略）
+├── artifacts/                   # 所有默认训练产物（git 忽略）
+│   ├── checkpoints/             # Python .pt 与 CUDA .cclm 权重
+│   └── tokenizer/               # 重新训练得到的 BPE 缓存
 ├── run.py                       # 免安装 Python 命令行入口
 ├── run_gui.py                   # 免安装 PyQt6 图形界面入口
 ├── pyproject.toml               # Python 包与 pytest 配置
 └── requirements.txt             # Python 运行依赖
 ```
 
-源码、语料和共享编辑器配置纳入版本控制；`checkpoints/`、`cuda/build/`、.NET 的 `bin/`、`obj/` 以及 Python 缓存均为本地生成物，不与源码混放。
+源码、语料和共享编辑器配置纳入版本控制；`artifacts/`、`cuda/build/`、.NET 的 `bin/`、`obj/` 以及 Python 缓存均为本地生成物，不与源码混放。训练时优先读取 `artifacts/tokenizer/bpe_merges.json`，不存在时使用 `data/bpe_merges.json`；重新训练 BPE 只写入 `artifacts/`。
+
+默认产物路径均为项目相对路径。即使从其他工作目录启动，Python 与 CUDA 也会基于项目根目录解析这些路径。
 
 ## 快速开始
 
@@ -108,7 +112,7 @@ PyQt6 可勾选 Transformer“快速试跑”，WPF 可通过设置菜单填入�
 上下文 128 和批大小 16。WPF 预设填入后仍可在高级参数中修改。已有权重可配合 0 步只生成：
 
 ```bash
-python run.py transformer --steps 0 --load checkpoints/transformer_demo.pt --prompt "ROMEO:"
+python run.py transformer --steps 0 --load artifacts/checkpoints/transformer_demo.pt --prompt "ROMEO:"
 ```
 
 ## 设备选择（多厂商 NPU / CUDA / CPU）
@@ -155,8 +159,8 @@ pip install intel-extension-for-pytorch   # Intel XPU GPU
 Intel NPU 没有对应的 PyTorch 张量设备，只通过 OpenVINO 加速**生成阶段**；训练仍使用 `--device`（建议 CUDA）。
 
 ```powershell
-python run.py transformer --steps 0 --load checkpoints/transformer.pt --intel-npu
-python run.py char-lstm  --steps 0 --load checkpoints/char_lstm.pt  --intel-npu
+python run.py transformer --steps 0 --load artifacts/checkpoints/transformer.pt --intel-npu
+python run.py char-lstm  --steps 0 --load artifacts/checkpoints/char_lstm.pt  --intel-npu
 python run.py transformer --steps 2000 --intel-npu   # 训练用 CUDA，生成用 NPU
 ```
 
@@ -164,12 +168,12 @@ python run.py transformer --steps 2000 --intel-npu   # 训练用 CUDA，生成�
 
 ## 预训练权重
 
-训练结束会自动保存权重，默认 `checkpoints/char_lstm.pt` 与 `checkpoints/transformer.pt`，可用 `--checkpoint` 指定路径。
+训练结束会自动保存权重，默认 `artifacts/checkpoints/char_lstm.pt` 与 `artifacts/checkpoints/transformer.pt`，可用 `--checkpoint` 指定路径。
 
 ```powershell
 python run.py transformer --steps 2000                                   # 训练并保存
-python run.py transformer --steps 0 --load checkpoints/transformer.pt    # 加载后只生成
-python run.py transformer --steps 500 --load checkpoints/transformer.pt  # 继续训练
+python run.py transformer --steps 0 --load artifacts/checkpoints/transformer.pt    # 加载后只生成
+python run.py transformer --steps 500 --load artifacts/checkpoints/transformer.pt  # 继续训练
 ```
 
 Transformer 的权重内含 BPE merges 与模型配置，加载时无需再传 `--vocab-size` / `--n-layer` 等参数（57M 参数模型约 228MB）。字符级权重会校验字符词表，换语料时需保持 `--corpus` 一致。

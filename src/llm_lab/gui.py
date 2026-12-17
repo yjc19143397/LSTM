@@ -30,7 +30,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .config import DEVICE_CHOICES
+from .config import CHECKPOINT_DIR, DEVICE_CHOICES
 
 
 # 从 src/llm_lab/gui.py 上溯三级得到项目根目录。
@@ -226,7 +226,7 @@ class MainWindow(QMainWindow):
         self._update_corpus_availability()
 
         checkpoint_name = "transformer.pt" if is_transformer else "char_lstm.pt"
-        default_checkpoint = os.path.join(PROJECT_ROOT, "checkpoints", checkpoint_name)
+        default_checkpoint = os.path.join(CHECKPOINT_DIR, checkpoint_name)
         self.checkpoint_edit.setText(default_checkpoint)
 
     def _update_corpus_availability(self) -> None:

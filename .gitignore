@@ -17,7 +17,7 @@ env/
 htmlcov/
 
 # 训练产物
-checkpoints/
+artifacts/
 *.pt
 *.pth
 *.ckpt

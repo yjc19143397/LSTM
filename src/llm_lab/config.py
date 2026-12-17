@@ -10,9 +10,18 @@ import torch
 # src/llm_lab/config.py -> 上溯三级得到项目根目录
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DATA_DIR = os.path.join(ROOT_DIR, "data")
+ARTIFACTS_DIR = "artifacts"
+CHECKPOINT_DIR = os.path.join(ARTIFACTS_DIR, "checkpoints")
+TOKENIZER_CACHE_DIR = os.path.join(ARTIFACTS_DIR, "tokenizer")
 SHAKESPEARE_PATH = os.path.join(DATA_DIR, "tinyshakespeare.txt")
-MERGES_PATH = os.path.join(DATA_DIR, "bpe_merges.json")
+BUNDLED_MERGES_PATH = os.path.join("data", "bpe_merges.json")
+MERGES_PATH = os.path.join(TOKENIZER_CACHE_DIR, "bpe_merges.json")
 NLTK_WORDS_PATH = os.path.join(DATA_DIR, "nltk_words.txt")
+
+
+def resolve_project_path(path: str) -> str:
+    """将项目相对路径解析为绝对路径，保留用户给出的绝对路径。"""
+    return path if os.path.isabs(path) else os.path.join(ROOT_DIR, path)
 
 DATA_URL = ("https://fastly.jsdelivr.net/gh/karpathy/char-rnn@master/"
             "data/tinyshakespeare/input.txt")

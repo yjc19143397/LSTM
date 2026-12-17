@@ -68,7 +68,7 @@ public partial class MainWindow : Window
     {
         string extension = IsPython ? ".pt" : ".cclm";
         string fileName = SelectedModel == "transformer" ? "transformer" : "char_lstm";
-        string path = Path.Combine(_projectRoot, "checkpoints", fileName + extension);
+        string path = Path.Combine("artifacts", "checkpoints", fileName + extension);
         if (string.IsNullOrWhiteSpace(CheckpointText.Text) || CheckpointText.Text == _defaultCheckpoint)
             CheckpointText.Text = path;
         _defaultCheckpoint = path;
@@ -421,7 +421,7 @@ public partial class MainWindow : Window
             !TryReadInt(MaxTokensText, "最大生成长度", 0, out int maxTokens))
             return false;
 
-        string checkpoint = ResolveProjectPath(CheckpointText.Text.Trim());
+        string checkpoint = CheckpointText.Text.Trim();
         if (checkpoint.Length == 0)
         {
             ShowValidation(CheckpointText, "请填写权重保存路径。");
@@ -436,8 +436,8 @@ public partial class MainWindow : Window
             return false;
         }
 
-        string load = ResolveProjectPath(LoadText.Text.Trim());
-        if (load.Length > 0 && !File.Exists(load))
+        string load = LoadText.Text.Trim();
+        if (load.Length > 0 && !File.Exists(ResolveProjectPath(load)))
         {
             ShowValidation(LoadText, "要加载的权重文件不存在。");
             return false;

@@ -8,8 +8,8 @@ import os
 import torch
 
 from ..checkpoint import load_checkpoint, save_checkpoint
-from ..config import (DEVICE, DEVICE_CHOICES, MERGES_PATH, ROOT_DIR,
-                      disable_cudnn, resolve_device)
+from ..config import (BUNDLED_MERGES_PATH, CHECKPOINT_DIR, DEVICE, DEVICE_CHOICES,
+                      MERGES_PATH, disable_cudnn, resolve_device, resolve_project_path)
 from ..intel_npu import OpenVINONPU, npu_available
 from ..data import POETRY_CORPUS, CharCorpus, get_corpus, get_nltk_words
 from ..demo import sine_forecast_demo
@@ -165,10 +165,11 @@ def cmd_transformer(args: argparse.Namespace) -> None:
         model_cfg = ckpt["model_config"]
         print(f"从权重恢复分词器：词表 {tok.vocab_size}")
     else:
-        os.makedirs(os.path.dirname(MERGES_PATH), exist_ok=True)
-        if os.path.exists(MERGES_PATH) and not args.retrain_bpe:
-            tok = BPETokenizer.load(MERGES_PATH)
-            print(f"加载缓存分词器：词表 {tok.vocab_size}")
+        cache_exists = os.path.exists(resolve_project_path(MERGES_PATH))
+        merges_path = MERGES_PATH if cache_exists else BUNDLED_MERGES_PATH
+        if os.path.exists(resolve_project_path(merges_path)) and not args.retrain_bpe:
+            tok = BPETokenizer.load(resolve_project_path(merges_path))
+            print(f"加载缓存分词器：{merges_path}（词表 {tok.vocab_size}）")
             if tok.vocab_size != args.vocab_size:
                 print(f"注意：缓存词表 {tok.vocab_size} 与 --vocab-size "
                       f"{args.vocab_size} 不一致，以缓存为准")
@@ -182,7 +183,9 @@ def cmd_transformer(args: argparse.Namespace) -> None:
                 bpe_text = get_nltk_words() + "\n" + bpe_text
                 print("BPE 训练文本已加入 NLTK 英文词表")
             tok = BPETokenizer.train(bpe_text, args.vocab_size)
-            tok.save(MERGES_PATH)
+            cache_path = resolve_project_path(MERGES_PATH)
+            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+            tok.save(cache_path)
             print(f"分词器已缓存 -> {MERGES_PATH}")
         model_cfg = {"vocab_size": tok.vocab_size, "block_size": args.block_size,
                      "n_layer": args.n_layer, "n_head": args.n_head,
@@ -267,7 +270,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"运行设备：auto 自动选择，或显式指定 "
                            f"{', '.join(DEVICE_CHOICES[1:])}")
     p_char.add_argument("--checkpoint",
-                        default=os.path.join(ROOT_DIR, "checkpoints", "char_lstm.pt"),
+                        default=os.path.join(CHECKPOINT_DIR, "char_lstm.pt"),
                         help="训练后保存权重的路径")
     p_char.add_argument("--load", default=None,
                         help="加载预训练权重（配合 --steps 0 可只生成）")
@@ -307,7 +310,7 @@ def build_parser() -> argparse.ArgumentParser:
                       help=f"运行设备：auto 自动选择，或显式指定 "
                            f"{', '.join(DEVICE_CHOICES[1:])}")
     p_tr.add_argument("--checkpoint",
-                      default=os.path.join(ROOT_DIR, "checkpoints", "transformer.pt"),
+                      default=os.path.join(CHECKPOINT_DIR, "transformer.pt"),
                       help="训练后保存权重的路径")
     p_tr.add_argument("--load", default=None,
                       help="加载预训练权重（配合 --steps 0 可只生成）")

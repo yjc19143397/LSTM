@@ -522,6 +522,10 @@ fs::path project_root() {
     return cwd;
 }
 
+fs::path resolve_project_path(const fs::path& root, const fs::path& path) {
+    return path.is_absolute() ? path : root / path;
+}
+
 struct Args {
     std::unordered_map<std::string, std::string> kv;
     std::unordered_map<std::string, std::vector<std::string>> multi;
@@ -774,7 +778,7 @@ int cmd_char_lstm(const Args& args) {
     const fs::path data_dir = root / "data";
     const fs::path ckpt_path = args.has("checkpoint")
                                    ? fs::path(args.get("checkpoint", ""))
-                                   : root / "checkpoints" / "char_lstm.cclm";
+                                   : fs::path("artifacts") / "checkpoints" / "char_lstm.cclm";
     const std::string corpus_name = args.get("corpus", "poetry");
     const int steps = args.get_int("steps", 2000);
     const int max_new = args.get_int("max-new-tokens", 100);
@@ -804,7 +808,7 @@ int cmd_char_lstm(const Args& args) {
     std::unique_ptr<CharLSTM> model;
     if (args.has("load")) {
         std::vector<std::string> itos;
-        model = load_char_checkpoint(args.get("load", ""), &itos);
+        model = load_char_checkpoint(resolve_project_path(root, args.get("load", "")), &itos);
         if (!model) return 1;
         if (itos != corpus.itos) {
             fprintf(stderr, "权重文件的字符词表与当前语料不一致，请使用相同 --corpus\n");
@@ -826,7 +830,8 @@ int cmd_char_lstm(const Args& args) {
         printf("训练结束：loss %.4f  ppl %.1f\n", loss, std::exp(loss));
         float val = eval_char_lm(*model, corpus.data, CHAR_BLOCK, CHAR_BATCH, 10);
         printf("评估（同样本分布）loss %.4f  ppl %.1f\n", val, std::exp(val));
-        if (save_char_checkpoint(*model, corpus, corpus_name, ckpt_path)) {
+        if (save_char_checkpoint(*model, corpus, corpus_name,
+                                 resolve_project_path(root, ckpt_path))) {
             printf("权重已保存 -> %s\n", ckpt_path.u8string().c_str());
         }
     }
@@ -1053,10 +1058,12 @@ std::unique_ptr<GPT> load_gpt_checkpoint(const fs::path& path, GPTConfig* cfg,
 int cmd_transformer(const Args& args) {
     const fs::path root = project_root();
     const fs::path data_dir = root / "data";
-    const fs::path merges_path = data_dir / "bpe_merges.json";
+    const fs::path tokenizer_dir = fs::path("artifacts") / "tokenizer";
+    const fs::path merges_path = tokenizer_dir / "bpe_merges.json";
+    const fs::path bundled_merges_path = fs::path("data") / "bpe_merges.json";
     const fs::path ckpt_path = args.has("checkpoint")
                                    ? fs::path(args.get("checkpoint", ""))
-                                   : root / "checkpoints" / "transformer.cclm";
+                                   : fs::path("artifacts") / "checkpoints" / "transformer.cclm";
     const int steps = args.get_int("steps", 2000);
     const int max_new = args.get_int("max-new-tokens", 120);
     const int top_k = args.get_int("top-k", 40);
@@ -1083,19 +1090,24 @@ int cmd_transformer(const Args& args) {
 
     if (args.has("load")) {
         std::vector<std::pair<int, int>> merges;
-        model = load_gpt_checkpoint(args.get("load", ""), &cfg, &merges);
+        model = load_gpt_checkpoint(resolve_project_path(root, args.get("load", "")), &cfg,
+                                    &merges);
         if (!model) return 1;
         tok = BPETokenizer(merges);
         printf("从权重恢复分词器：词表 %d\n", tok.vocab_size());
     } else {
         const int vocab_size = args.get_int("vocab-size", 16384);
         const bool retrain = args.has("retrain-bpe");
-        if (!retrain && fs::exists(merges_path)) {
-            if (!BPETokenizer::load(merges_path.string(), &tok)) {
-                fprintf(stderr, "读取缓存分词器失败：%s\n", merges_path.u8string().c_str());
+        const fs::path load_merges_path = fs::exists(resolve_project_path(root, merges_path))
+                                              ? merges_path
+                                              : bundled_merges_path;
+        if (!retrain && fs::exists(resolve_project_path(root, load_merges_path))) {
+            if (!BPETokenizer::load(resolve_project_path(root, load_merges_path).string(), &tok)) {
+                fprintf(stderr, "读取缓存分词器失败：%s\n", load_merges_path.u8string().c_str());
                 return 1;
             }
-            printf("加载缓存分词器：词表 %d\n", tok.vocab_size());
+            printf("加载缓存分词器：%s（词表 %d）\n", load_merges_path.u8string().c_str(),
+                   tok.vocab_size());
             if (tok.vocab_size() != vocab_size) {
                 printf("注意：缓存词表 %d 与 --vocab-size %d 不一致，以缓存为准\n",
                        tok.vocab_size(), vocab_size);
@@ -1112,8 +1124,8 @@ int cmd_transformer(const Args& args) {
                 printf("BPE 训练文本已加入 NLTK 英文词表\n");
             }
             tok = BPETokenizer::train(bpe_text, vocab_size, true);
-            fs::create_directories(data_dir);
-            if (tok.save(merges_path.string()))
+            fs::create_directories(resolve_project_path(root, tokenizer_dir));
+            if (tok.save(resolve_project_path(root, merges_path).string()))
                 printf("分词器已缓存 -> %s\n", merges_path.u8string().c_str());
         }
         cfg.vocab_size = tok.vocab_size();
@@ -1153,7 +1165,7 @@ int cmd_transformer(const Args& args) {
         printf("----------------------------------------\n开始训练 ...\n");
         train_gpt(*model, train_data, val_data, steps, block, batch, 3e-4f, 100,
                   std::max(1, steps / 8));
-        if (save_gpt_checkpoint(*model, tok, ckpt_path)) {
+        if (save_gpt_checkpoint(*model, tok, resolve_project_path(root, ckpt_path))) {
             printf("权重已保存 -> %s\n", ckpt_path.u8string().c_str());
         }
     }
@@ -1273,7 +1285,7 @@ void print_char_lstm_help() {
         "  --max-new-tokens N   每次生成的字符数（默认 100）\n"
         "  --temperature F      采样温度，越大越发散（默认 0.9）\n"
         "  --top-k N            top-k 采样，0 表示不截断（默认 40）\n"
-        "  --checkpoint PATH    训练后权重保存路径（默认 checkpoints/char_lstm.cclm）\n"
+        "  --checkpoint PATH    训练后权重保存路径（默认 artifacts/checkpoints/char_lstm.cclm）\n"
         "  --load PATH          加载已有权重，配合 --steps 0 可只做生成\n"
         "  --interactive        生成后进入交互式续写（空行或 exit/quit 退出）\n"
         "  -h, --help           显示本帮助\n"
@@ -1282,7 +1294,7 @@ void print_char_lstm_help() {
         "\n"
         "示例:\n"
         "  llm_cuda char-lstm --steps 300\n"
-        "  llm_cuda char-lstm --steps 0 --load checkpoints/char_lstm.cclm "
+        "  llm_cuda char-lstm --steps 0 --load artifacts/checkpoints/char_lstm.cclm "
         "--prompt \"床前明月光\"\n");
 }
 
@@ -1310,7 +1322,7 @@ void print_transformer_help() {
         "  --max-new-tokens N   每次生成的 token 数（默认 120）\n"
         "  --temperature F      采样温度（默认 0.9）\n"
         "  --top-k N            top-k 采样，0 表示不截断（默认 40）\n"
-        "  --checkpoint PATH    权重保存路径（默认 checkpoints/transformer.cclm）\n"
+        "  --checkpoint PATH    权重保存路径（默认 artifacts/checkpoints/transformer.cclm）\n"
         "  --load PATH          加载已有权重，配合 --steps 0 可只做生成\n"
         "  --interactive        生成后进入交互式续写\n"
         "  -h, --help           显示本帮助\n"
@@ -1320,7 +1332,7 @@ void print_transformer_help() {
         "示例:\n"
         "  llm_cuda transformer --steps 200 --n-layer 4 --n-head 4 --n-embd 192 "
         "--block-size 128 --batch-size 16\n"
-        "  llm_cuda transformer --steps 0 --load checkpoints/transformer.cclm "
+        "  llm_cuda transformer --steps 0 --load artifacts/checkpoints/transformer.cclm "
         "--prompt \"ROMEO:\"\n");
 }
 

@@ -80,7 +80,7 @@ build\llm_cuda.exe transformer --help
 --prompt TEXT             生成用的 prompt（可重复）
 --max-new-tokens N        生成字符数（默认 100）
 --temperature F --top-k N 采样参数
---checkpoint PATH         权重保存路径（默认 checkpoints/char_lstm.cclm）
+--checkpoint PATH         权重保存路径（默认 artifacts/checkpoints/char_lstm.cclm）
 --load PATH               加载权重
 --interactive             交互式续写
 ```
@@ -105,8 +105,9 @@ Adam（lr 3e-3）+ 梯度裁剪 1.0。
 与 `tok_emb` 共享权重的输出头；注意力为手写因果自注意力（含 dropout 掩码与完整反向），
 优化器为 AdamW（lr 3e-4、wd 0.01、betas 0.9/0.95）+ 线性 warmup + 余弦退火 + 裁剪 1.0。
 
-词表缓存复用 Python 版的 `data/bpe_merges.json`（两者 JSON 格式互通），
-C++ 侧也可自行训练并覆盖该文件。
+词表缓存优先读取项目内 `artifacts/tokenizer/bpe_merges.json`，不存在时复用随项目提供的
+`data/bpe_merges.json`（Python / C++ JSON 格式互通）。重新训练 BPE 只写入 `artifacts/`，
+不会覆盖初始资源；Python 与 CUDA 的默认权重统一保存到 `artifacts/checkpoints/`。
 
 ## 与 Python 版的对应关系
 

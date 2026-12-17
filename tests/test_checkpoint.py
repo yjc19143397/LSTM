@@ -2,12 +2,31 @@
 """权重保存/加载与设备解析测试。"""
 import _path_setup  # noqa: F401
 
+import os
+
 import pytest
 import torch
 
 from llm_lab.checkpoint import load_checkpoint, save_checkpoint
-from llm_lab.config import DEVICE_CHOICES, resolve_device
+from llm_lab.config import (ARTIFACTS_DIR, CHECKPOINT_DIR, DEVICE_CHOICES,
+                            MERGES_PATH, ROOT_DIR, resolve_device, resolve_project_path)
 from llm_lab.models import GPT
+
+
+def test_training_artifacts_are_inside_project():
+    from llm_lab.cli.main import build_parser
+
+    parser = build_parser()
+    char_args = parser.parse_args(["char-lstm"])
+    transformer_args = parser.parse_args(["transformer"])
+    assert not os.path.isabs(ARTIFACTS_DIR)
+    artifact_root = resolve_project_path(ARTIFACTS_DIR)
+    assert os.path.commonpath([ROOT_DIR, artifact_root]) == ROOT_DIR
+    artifact_paths = [CHECKPOINT_DIR, MERGES_PATH, char_args.checkpoint,
+                      transformer_args.checkpoint]
+    assert all(not os.path.isabs(path) for path in artifact_paths)
+    resolved_paths = [resolve_project_path(path) for path in artifact_paths]
+    assert os.path.commonpath([artifact_root, *resolved_paths]) == artifact_root
 
 
 def test_checkpoint_roundtrip(tmp_path):

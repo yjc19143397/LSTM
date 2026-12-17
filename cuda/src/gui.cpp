@@ -338,7 +338,7 @@ private:
     }
 
     std::wstring DefaultCheckpoint(int model) const {
-        return project_root_ + L"\\checkpoints\\" +
+        return std::wstring(L"artifacts\\checkpoints\\") +
                (model == 0 ? L"char_lstm.cclm" : L"transformer.cclm");
     }
 
