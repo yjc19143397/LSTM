@@ -14,6 +14,7 @@
 
 - CUDA 构建脚本始终切换到脚本所在目录，支持从项目根目录或其他工作目录直接调用。
 - CUDA IntelliSense 配置改用 nvcc 查询编译器，避免 cpptools 使用 cl.exe 处理 .cu 时产生通用的处理错误。
+- Intel NPU 导出大型 Transformer 时改用等价的显式因果注意力，规避驱动编译 SDPA 图时的 DistributedBuffer 合法化失败。
 
 ## [0.8.0] - 2026-12-17
 

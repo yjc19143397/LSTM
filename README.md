@@ -164,7 +164,7 @@ python run.py char-lstm  --steps 0 --load artifacts/checkpoints/char_lstm.pt  --
 python run.py transformer --steps 2000 --intel-npu   # 训练用 CUDA，生成用 NPU
 ```
 
-实现方式：把模型前向固定为 `(1, block_size)` 静态形状，用 `ov.convert_model` 转换后编译到 `NPU`，生成时右侧 pad、取真实末位 logits。需要安装 `openvino`（`npu_available()` 会检查 NPU 设备）。
+实现方式：把模型前向固定为 `(1, block_size)` 静态形状，用 `ov.convert_model` 转换后编译到 `NPU`，生成时右侧 pad、取真实末位 logits。Transformer 的 NPU 导出副本使用显式因果注意力以兼容当前驱动，训练与原 PyTorch 模型仍使用 SDPA。需要安装 `openvino`（`npu_available()` 会检查 NPU 设备）。
 
 ## 预训练权重
 

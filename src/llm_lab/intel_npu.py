@@ -11,6 +11,8 @@ try:
 except ImportError:  # 未安装时 npu_available() 返回 False
     ov = None
 
+from .models import GPT
+
 
 def npu_available() -> bool:
     """本机是否存在 OpenVINO 可用的 NPU（如 Intel AI Boost）。"""
@@ -33,6 +35,34 @@ class _LogitsOnly(torch.nn.Module):
         return self.model(idx)[0]
 
 
+class _NPUCausalSelfAttention(torch.nn.Module):
+    """NPU 导出专用的显式因果注意力，复用原 attention 的权重。"""
+
+    def __init__(self, attention, max_len: int) -> None:
+        super().__init__()
+        self.qkv = attention.qkv
+        self.proj = attention.proj
+        self.n_head = attention.n_head
+        head_dim = attention.qkv.in_features // self.n_head
+        scale = torch.sqrt(torch.tensor(float(head_dim)))
+        self.register_buffer("attention_scale", scale, persistent=False)
+        mask = torch.triu(torch.ones(max_len, max_len, dtype=torch.bool), diagonal=1)
+        self.register_buffer("causal_mask", mask, persistent=False)
+
+    def forward(self, x):
+        B, T, C = x.shape
+        q, k, v = self.qkv(x).split(C, dim=2)
+        head_dim = C // self.n_head
+        q = q.view(B, T, self.n_head, head_dim).transpose(1, 2)
+        k = k.view(B, T, self.n_head, head_dim).transpose(1, 2)
+        v = v.view(B, T, self.n_head, head_dim).transpose(1, 2)
+        scores = (q @ k.transpose(-2, -1)) / self.attention_scale
+        scores = scores.masked_fill(self.causal_mask[:T, :T], float("-inf"))
+        y = torch.softmax(scores, dim=-1) @ v
+        y = y.transpose(1, 2).contiguous().view(B, T, C)
+        return self.proj(y)
+
+
 class OpenVINONPU:
     """把 (1, max_len) 的固定形状前向编译到 Intel NPU。
 
@@ -46,6 +76,11 @@ class OpenVINONPU:
             raise RuntimeError("未安装 openvino，无法使用 Intel NPU")
         self.max_len = max_len
         cpu_model = copy.deepcopy(model).cpu().eval()
+        # 当前 NPU 驱动编译大型 SDPA 图时会在 ConvertAsyncOpsToTasks 失败；
+        # 仅在导出副本中展开为等价算子，训练与原模型仍使用 PyTorch SDPA。
+        if isinstance(cpu_model, GPT):
+            for block in cpu_model.blocks:
+                block.attn = _NPUCausalSelfAttention(block.attn, max_len)
         example = torch.zeros(1, max_len, dtype=torch.long)
         ov_model = ov.convert_model(
             _LogitsOnly(cpu_model).eval(),
